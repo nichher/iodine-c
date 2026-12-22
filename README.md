@@ -7,8 +7,8 @@ Python wrapper. It starts from the raw frames in the public Keck archive and end
 
 The observation model follows [pyodine](https://gitlab.com/Heeren/pyodine) (Heeren et al. 2023). See `NOTICE` and "Credit" below.
 
-**Status: research code, version 2.** It is tested on four bright stars against published velocities. It is about 40 times faster than
-pyodine on one CPU core. It has not been shown to match the Keck team's own pipeline, and it has been tried on one instrument set-up only.
+**Status: research code, version 2.** It is tested on four bright stars against published velocities. The velocity fit is about 40 times faster than
+pyodine on one CPU core; extracting the spectra (15-25 s per raw frame) is not part of that comparison. It has not been shown to match the Keck team's own pipeline, and it has been tried on one instrument set-up only.
 
 ## What changed in version 2
 
@@ -35,6 +35,10 @@ the old v1 numbers were made with all nights.
 | HD 9407 | 5 | 4.5 | **2.4** | 1.7 (8) |
 | all four, pooled | 40 | 6.6 | **4.0** | |
 | three steady stars, pooled | 26 | 5.0 | **3.5** | |
+
+The last column comes from the final run, where each star's template used all its nights. `docs/v2_freeze.md` lists slightly different tuning
+scores, because those runs used templates made from tuning nights only. The scatter has each star's mean removed, so it says nothing about
+absolute velocities.
 
 Under 3 m/s on the sealed nights: HD 9407. Not under 3 m/s: HD 10700 (tau Ceti), HD 185144 (sigma Dra). The pooled value has a 68% range of 3.6-4.4 m/s (bootstrap over nights); v2 is better than v1 in 100% of the resamples.
 
@@ -127,7 +131,10 @@ Python 3.10 or later with numpy and scipy. Real data also needs astropy, h5py, b
     obs   = [data.Obs(f) for f in files]             # planes: flux, error, continuum, wavelength (orders x pixels)
     fit   = pipeline.Fitter(atlas, tem)
     R     = [fit(o) for o in obs]                    # velocities of every piece of every night
-    rv, err = combine.chunk_series([r['vel'] - r['dv'] for r in R], None)[:2]      # one velocity per night
+    rv, err = combine.chunk_series([r['vel'] - r['dv'] for r in R], None)[:2]      # one velocity per night, NOT yet corrected for the Earth's motion
+
+**These velocities still contain the Earth's motion (up to 30 km/s).** Add the template offset `dv` back and use `combine.bary` before
+looking for planets, as `iodc/harness.py` does.
 
 The version 2 method (two rounds of template improvement, each night measured with a template that never saw it) is
 `iodc.v2.chain_obs(obs, tem)`. `tests/test_synthetic.py` is a complete example on invented data. One night from raw archive frames:
