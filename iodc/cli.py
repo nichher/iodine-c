@@ -5,6 +5,7 @@ EPILOG = """examples:
   iodine-c run "HD 9407" --dry-run          what would be fetched, how long, how much disk
   iodine-c run "HD 9407" --nights 20        20 nights spread over all years, start to report
   iodine-c profile show "HD 9407"           the settings used and why
+  iodine-c batch stars.txt --nights 30      many stars, one after the other
   iodine-c example                          a small invented star, no network, under a minute
 Interrupted? Give the same command again: finished nights are kept."""
 
@@ -33,8 +34,11 @@ def parser():
         return p
     def choice(p):
         p.add_argument('--nights', type=_nights, default=60, metavar='N|all|DATES', help='number of nights, spread evenly over the years (default 60), "all", or dates separated by commas'); p.add_argument('--start', help='first date, YYYYMMDD'); p.add_argument('--end', help='last date')
-    def fitopt(p): p.add_argument('--profile', help='"v2", or a profile.json (default: the star\'s own)'); p.add_argument('--cores', type=int, default=1, help='CPU cores for the fit (default 1)')
-    p = add('run', 'everything: find, extract, fit, combine, report'); choice(p); fitopt(p); p.add_argument('--dry-run', action='store_true', help='only show the plan and the estimate'); p.add_argument('--keep-raw', action='store_true', help='do not delete raw frames (18 MB each)'); p.add_argument('--template-date', help='night to make the template from'); p.add_argument('--mstar', type=float, help='mass of the star in solar masses, for minimum planet masses')
+    def fitopt(p): p.add_argument('--profile', help='"v2", or a profile.json (default: the star\'s own)'); p.add_argument('--cores', type=int, default=1, help='CPU cores for the fit (default 1)'); p.add_argument('--per-exposure', action='store_true', help='also one velocity per exposure (exposure.csv)'); p.add_argument('--midpoint', choices=('flux', 'geometric'), help='time of an exposure: flux = from the exposure meter where the header has it (default), geometric = half the exposure time (default with --profile v2)')
+    def runopt(p): choice(p); fitopt(p); p.add_argument('--dry-run', action='store_true', help='only show the plan and the estimate'); p.add_argument('--fresh', action='store_true', help='throw away earlier results of the star and start again'); p.add_argument('--keep-raw', action='store_true', help='do not delete raw frames (18 MB each)')
+    p = add('run', 'everything: find, extract, fit, combine, planets, report'); runopt(p); p.add_argument('--template-date', help='night to make the template from'); p.add_argument('--mstar', type=float, help='mass of the star in solar masses, for minimum planet masses')
+    p = sub.add_parser('batch', help='run many stars from a list; a star that fails does not stop the others', description='The list has one star per line. For stars given by hand add, separated by commas: ra, dec (degrees), pmra, pmdec (mas/yr), parallax (mas), rv (km/s). Lines starting with # are ignored. The outcome of every star is written to batch.csv; stars that are complete are skipped when the command is given again.')
+    p.add_argument('list'); p.add_argument('--out', default='.', help='where the folders of the stars are made'); p.add_argument('--cache'); runopt(p)
     p = add('find', 'list the public iodine nights and write plan.json'); choice(p)
     p = add('extract', 'fetch and extract the nights of plan.json, one at a time, and make the template'); p.add_argument('--keep-raw', action='store_true'); p.add_argument('--template-date')
     fitopt(add('fit', 'fit all extracted nights')); fitopt(add('combine', 'write night.csv, activity.csv and chunks.npz'))
@@ -96,23 +100,79 @@ def _profile(a):
         print(profile.show(stages.get_profile(S, stages.observations(S), newtemplate.load(S.path('template.npz'))[0], 'v2' if a.v2 else None)))
 
 
+def _lock(S):
+    """One process per star. The lock goes away with the process, also after a crash."""
+    import fcntl
+    f = open(S.path('.lock'), 'w')
+    try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: raise RuntimeError(f'another iodine-c is working in {S.dir}')
+    return f
+
+
+RESULTS = ('plan.json', 'template.npz', 'profile.json', 'night.csv', 'activity.csv', 'chunks.npz', 'result.json', 'planets.json', 'report.html', 'exposure.csv', 'exposure_activity.csv', 'exposure_chunks.npz', 'exposure_result.json')
+
+
 def execute(a):
     if a.cmd == 'profile': return _profile(a)
     if a.cmd == 'example':
         from . import example
         return example.run(a.out)
+    if a.cmd == 'batch': return _batch(a)
     from . import stages
-    S = _star(a)
+    import shutil
+    S = _star(a); lock = _lock(S); g = lambda k, d=None: getattr(a, k, d)
+    if g('fresh') and not a.dry_run:
+        shutil.rmtree(S.path('nights'), ignore_errors=True); shutil.rmtree(S.path('fits'), ignore_errors=True); [os.remove(S.path(f)) for f in RESULTS if os.path.exists(S.path(f))]; S.log('earlier results removed')
     if a.cmd in ('run', 'find'):
         P = _find(S, a); e = _show_plan(S, P, a)
         if a.cmd == 'find' or a.dry_run: return
-        import shutil
         if shutil.disk_usage(S.dir).free < (e['disk_mb'] + 500) * 1e6: raise RuntimeError(f"not enough disk space: about {e['disk_mb'] / 1000 + .5:.1f} GB must be free")
-    if a.cmd in ('run', 'extract'): P = stages.plan(S); stages.make_template(S, P, a.template_date, a.keep_raw); stages.extract(S, P, a.keep_raw)
-    if a.cmd == 'fit': stages.do_fit(S, a.profile, a.cores)
-    if a.cmd in ('run', 'combine'): stages.do_combine(S, a.profile, a.cores)
-    if a.cmd in ('run', 'planets', 'report'): stages.do_planets(S, a.mstar, getattr(a, 'max_planets', 2), a.cmd != 'report')
+    if a.cmd in ('run', 'extract'): P = stages.plan(S); stages.make_template(S, P, g('template_date'), a.keep_raw); stages.extract(S, P, a.keep_raw)
+    if a.cmd == 'fit': stages.do_fit(S, a.profile, a.cores, a.per_exposure, a.midpoint)
+    if a.cmd in ('run', 'combine'):
+        stages.do_combine(S, a.profile, a.cores, False, a.midpoint)
+        if a.per_exposure: stages.do_combine(S, a.profile, a.cores, True, a.midpoint)
+    if a.cmd in ('run', 'planets', 'report'): stages.do_planets(S, g('mstar'), g('max_planets', 2), a.cmd != 'report')
     if a.cmd in ('run', 'report'): from . import report; print('report: ' + report.make(S))
+
+
+def read_list(path):
+    """[(name, {values given by hand} or None)] from a list of stars."""
+    out = []; keys = ('ra', 'dec', 'pmra', 'pmdec', 'parallax', 'rv')
+    for n, l in enumerate(open(path), 1):
+        c = [x.strip() for x in l.split('#')[0].split(',')]
+        if not c[0]: continue
+        if len(c) not in (1, 7): raise ValueError(f'{path}, line {n}: give a name alone, or a name and six numbers (ra, dec, pmra, pmdec, parallax, rv)')
+        try: out.append((c[0], dict(zip(keys, map(float, c[1:]))) if len(c) == 7 else None))
+        except ValueError: raise ValueError(f'{path}, line {n}: a value is not a number') from None
+    if not out: raise ValueError(f'{path} names no star')
+    return out
+
+
+def _batch(a):
+    import copy, json, time
+    from .archive import key
+    from .stages import read_csv, write_csv
+    import numpy as np
+    L = read_list(a.list); rows = []; os.makedirs(a.out, exist_ok=True); want = json.dumps([a.nights, a.start, a.end, a.profile, a.per_exposure, a.midpoint])
+    for i, (name, hand) in enumerate(L):
+        b = copy.copy(a); b.cmd, b.star, b.star_file, b.mstar, b.template_date, b.max_planets = 'run', name, None, None, None, 2; [setattr(b, k, (hand or {}).get(k)) for k in ('ra', 'dec', 'pmra', 'pmdec', 'parallax', 'rv')]
+        d = os.path.join(a.out, key(name)); done = os.path.join(d, 'batch.done'); t = time.time(); print(f'=== star {i + 1} of {len(L)}: {name}', flush=True)
+        try:
+            if a.fresh and not a.dry_run and os.path.exists(done): os.remove(done)
+            if os.path.exists(done) and json.load(open(done))['options'] == want and not a.dry_run: folder = json.load(open(done))['folder']; print('already complete')
+            else:
+                execute(b)
+                if a.dry_run: continue
+                folder = _star(b).dir; os.makedirs(d, exist_ok=True); json.dump(dict(options=want, folder=folder), open(done, 'w'))
+            N = read_csv(os.path.join(folder, 'night.csv')); v = N['rv_ms']; rows.append((name, 'ok', int(np.isfinite(v).sum()), round(float(np.nanstd(v)), 2), round(float(np.nanmedian(N['err_ms'])), 2), folder, ''))
+        except Exception as e:      # any failure is recorded and the next star is tried
+            if a.debug: raise
+            rows.append((name, 'failed', '', '', '', d, str(e)[:300])); print(f'{name}: FAILED: {e}', file=sys.stderr, flush=True)
+        if not a.dry_run: write_csv(os.path.join(a.out, 'batch.csv'), rows, ('star', 'outcome', 'nights', 'scatter_ms', 'median_err_ms', 'folder', 'message'))
+    bad = [r[0] for r in rows if r[1] != 'ok']
+    if not a.dry_run or bad: print(f'{len(rows) - len(bad)} of {len(rows)} stars done' + (f"; failed: {', '.join(bad)}" if bad else ''))
+    if bad: raise RuntimeError('some stars failed; give the same command again to try only those')
 
 
 def main(argv=None):

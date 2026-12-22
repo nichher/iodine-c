@@ -82,6 +82,17 @@ def _peak(c):
     d = c[k - 1] - 2 * c[k] + c[k + 1]; return k + 0.5 * (c[k - 1] - c[k + 1]) / d, float(c[k])
 
 
+def _shift(coef, k, n):
+    u = 2 * np.arange(n) / n - 1; v = (k - 7.5) / 7.5; return coef[0] + coef[1] * u + coef[2] * u ** 2 + coef[3] * v + coef[4] * u * v
+
+
+def dispersion(coef, n=4076):
+    """Wavelengths [16, n] of a frame from its five shift coefficients (pixels against the reference night)."""
+    x = np.arange(n); W = []
+    for k, w in enumerate(reference()['wave']): co = np.polynomial.legendre.legfit(np.linspace(-1, 1, n), w, 7); W.append(np.polynomial.legendre.legval(2 * (x - _shift(coef, k, n)) / (n - 1) - 1, co))
+    return np.array(W)
+
+
 def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
     """spec: [ntrace, nrow] extracted spectra in detector order, taken through the iodine cell.
     Returns index of the trace that is reference order k (k = 0..15), wavelength [16, nrow], and a dict of quality numbers.
@@ -105,12 +116,9 @@ def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
     good &= np.abs(s - np.median(s[good])) < 15
     for _ in range(6):
         q = np.linalg.lstsq(A[good] * c[good, None], s[good] * c[good], rcond=None)[0]; r = s - A @ q; sd = 1.4826 * np.median(np.abs(r[good])) + 0.02; good = np.abs(r) < 4 * sd
-    x = np.arange(n); wave = []
-    for k in range(no):
-        uu = 2 * x / n - 1; vv = (k - 7.5) / 7.5; sh = q[0] + q[1] * uu + q[2] * uu ** 2 + q[3] * vv + q[4] * uu * vv
-        co = np.polynomial.legendre.legfit(np.linspace(-1, 1, n), R['wave'][k], 7); wave.append(np.polynomial.legendre.legval(2 * (x - sh) / (n - 1) - 1, co))
-        if k in used: y = np.interp(x - sh, x, X[k]); corr[used.index(k)] = S[k + best] @ y / np.sqrt((S[k + best] @ S[k + best]) * (y @ y))      # correlation with the shifts removed
-    return np.arange(no) + best, np.array(wave), dict(corr=float(np.median(corr)), shift_px=float(q[0]), shift_scatter_px=float(sd), n_segments=int(good.sum()), coef=q)
+    wave = dispersion(q, n); x = np.arange(n)
+    for k in used: sh = _shift(q, k, n); y = np.interp(x - sh, x, X[k]); corr[used.index(k)] = S[k + best] @ y / np.sqrt((S[k + best] @ S[k + best]) * (y @ y))      # correlation with the shifts removed
+    return np.arange(no) + best, wave, dict(corr=float(np.median(corr)), shift_px=float(q[0]), shift_scatter_px=float(sd), n_segments=int(good.sum()), coef=q)
 
 
 # ---------------------------------------------------------------- one frame
@@ -128,14 +136,26 @@ def _side_background(im, cen, lo=5.5, hi=8.5):
     r = np.arange(len(cen)); a = [im[r, np.clip(np.round(cen + s).astype(int), 0, im.shape[1] - 1)] for s in (-hi + .5, -7, -lo - .5, lo + .5, 7, hi - .5)]; return float(np.median(a))
 
 
-def times(h0, star):
-    """Mid-exposure JD (UTC) and an approximate barycentric correction (m/s, only for placing the pieces of spectrum)."""
+def midpoint(h0, exposure_meter=True):
+    """Seconds from the start of the exposure to its middle, and how it was found: 'flux-weighted' from the exposure meter (header card
+    EXM0FWMP, whole seconds rounded down, so half a second is added), or 'geometric' (half the exposure time) when that card is missing or impossible."""
+    t = float(h0['EXPTIME'])
+    try: m, n = float(h0['EXM0FWMP']), float(h0['EXM0SSUM'])
+    except (KeyError, TypeError, ValueError): m = n = 0.0
+    return (min(m + 0.5, t), 'flux-weighted') if exposure_meter and n > 0 and 0 < m < t else (0.5 * t, 'geometric')
+
+
+def times(h0, star, exposure_meter=False, koaid=None):
+    """Mid-exposure JD (UTC), an approximate barycentric correction (m/s, only for placing the pieces of spectrum), and how the middle was found."""
     from astropy.time import Time, TimeDelta
     from astropy.coordinates import SkyCoord, EarthLocation
     import astropy.units as u
-    t = Time(h0['DATE_BEG'] if 'DATE_BEG' in h0 else h0['DATE-OBS'] + 'T' + h0['UTC'], format='isot', scale='utc') + TimeDelta(0.5 * float(h0['EXPTIME']), format='sec')
-    c = SkyCoord(star['ra'] * u.deg, star['dec'] * u.deg); keck = EarthLocation.from_geodetic(-155.4717 * u.deg, 19.8263 * u.deg, 4145 * u.m)
-    return t.jd, float(c.radial_velocity_correction('barycentric', obstime=t, location=keck).to(u.m / u.s).value)
+    t = Time(h0['DATE_BEG'] if 'DATE_BEG' in h0 else h0['DATE-OBS'] + 'T' + h0['UTC'], format='isot', scale='utc')
+    if koaid:      # the archive name holds the start in seconds of the UT day: a second opinion on the clock in the header
+        d = abs((t.jd + 0.5) % 1 * 86400 - float(koaid[12:]))
+        if min(d, 86400 - d) > 90: raise FrameError(f'the start time in the header ({t.isot}) and in the archive name ({koaid}) differ by {min(d, 86400 - d):.0f} s')
+    m, how = midpoint(h0, exposure_meter); t = t + TimeDelta(m, format='sec'); c = SkyCoord(star['ra'] * u.deg, star['dec'] * u.deg); keck = EarthLocation.from_geodetic(-155.4717 * u.deg, 19.8263 * u.deg, 4145 * u.m)
+    return t.jd, float(c.radial_velocity_correction('barycentric', obstime=t, location=keck).to(u.m / u.s).value), how
 
 
 def sky(jd, star):

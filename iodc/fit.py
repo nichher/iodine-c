@@ -21,7 +21,8 @@ def _slim(r): return {k: (r[k].astype(np.float32) if k in ('model', 'flux', 'sw'
 def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
     """niter rounds of template improvement; every night is measured with a template made without it.
     With fewer than 5 nights the template is not improved. Returns one light result per night (chunk arrays), and the full template."""
-    if len(O) < 5 and niter: log(f'only {len(O)} nights: the template is used as it is, without improvement'); niter = 0
+    dates = [getattr(o, 'date', o.night) for o in O]; nd = len(set(dates))
+    if nd < 5 and niter: log(f'only {nd} nights: the template is used as it is, without improvement'); niter = 0
     if cache:
         os.makedirs(cache, exist_ok=True); done = os.path.join(cache, 'template.pkl')
         if os.path.exists(done) and all(os.path.exists(os.path.join(cache, f'final_{o.night}.pkl')) for o in O): return [_keep(os.path.join(cache, f'final_{o.night}.pkl'), None) for o in O], _keep(done, None)
@@ -31,7 +32,9 @@ def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
         F = pipeline.Fitter(atlas, T, nthreads=nthreads, **opt); R = []
         for i, o in enumerate(O): R.append(_keep(f(f'round{k}_{o.night}'), lambda: _slim(F(o)))); log(f'round {k} of {niter}: night {i + 1} of {len(O)}') if (i + 1) % 10 == 0 or i + 1 == len(O) else None
         S = template.Stack(atlas, T, R, lsf=opt.get('lsf')); full = S.solve(())[0].flux
-        for i in range(len(O)): loo[i] += S.solve({i})[0].flux - T.flux
+        for g in sorted(set(dates)):      # everything taken on the night being measured is left out
+            i = {j for j, d in enumerate(dates) if d == g}; dT = S.solve(i)[0].flux - T.flux
+            for j in i: loo[j] += dT
         T = tem.copy(flux=full); del S, R
     out = []
     for i, o in enumerate(O):
@@ -62,13 +65,25 @@ def halves(V, n=40, seed=0):
     return float(np.sqrt(np.mean(np.square(h))))
 
 
-def velocities(R, O, tem, star, min_chunks=300):
+def _bary(jd, vel, voff, star):
+    if star.get('invented'):      # the bundled example: no space motion, so astropy's built-in ephemeris is enough and nothing is downloaded
+        from astropy.time import Time
+        from astropy.coordinates import SkyCoord, EarthLocation
+        import astropy.units as u
+        k = EarthLocation.from_geodetic(-155.4717 * u.deg, 19.8263 * u.deg, 4145 * u.m); c = SkyCoord(star['ra'] * u.deg, star['dec'] * u.deg); t = Time(jd, format='jd', scale='utc', location=k)
+        b = vel / combine.CL; z = np.sqrt((1 + b) / (1 - b)) * (1 + voff / combine.CL); w = c.radial_velocity_correction('barycentric', obstime=t).to(u.m / u.s).value; return ((z * (1 + w / combine.CL)) - 1) * combine.CL, (t.tdb + t.light_travel_time(c)).jd
+    return combine.bary(jd, vel, voff, dict(star_ra=star['ra'], star_dec=star['dec'], star_pmra=star['pmra'], star_pmdec=star['pmdec'], star_rv0=star['rv0'], parallax=star['parallax']))
+
+
+MIN_SHARE = 300 / 624      # a night needs this share of the pieces to give a velocity (300 of the 624 HIRES pieces, the version 2 rule)
+
+
+def velocities(R, O, tem, star):
     """Night velocities with errors. err_ms = formal error scaled so that its median equals the scatter between random halves of the pieces."""
-    V = np.array([r['vel'] - r['dv'] for r in R]); dv = np.array([r['dv'] for r in R]); n = np.isfinite(V).sum(1); ok = n >= min_chunks
+    V = np.array([r['vel'] - r['dv'] for r in R]); dv = np.array([r['dv'] for r in R]); n = np.isfinite(V).sum(1); ok = n >= np.ceil(MIN_SHARE * V.shape[1])
     if ok.sum() < 1: raise RuntimeError('no night has enough usable pieces of spectrum')
     if ok.sum() < 3: raise RuntimeError(f'{ok.sum()} usable nights: at least 3 are needed to combine the pieces of spectrum')
     v = np.full(len(R), np.nan); e = v.copy(); W = np.zeros_like(V); v[ok], e[ok], off, sig, W[ok] = combine.chunk_series(V[ok], None); hs = halves(V[ok]); f = max(1.0, hs / np.median(e[ok]))
-    jd = np.array([o.jd for o in O]); k = dict(star_ra=star['ra'], star_dec=star['dec'], star_pmra=star['pmra'], star_pmdec=star['pmdec'], star_rv0=star['rv0'], parallax=star['parallax'])
-    rv, bjd = combine.bary(jd, np.where(ok, v, 0) + dv, tem.voff, k); rv = np.where(ok, rv, np.nan)
+    jd = np.array([o.jd for o in O]); rv, bjd = _bary(jd, np.where(ok, v, 0) + dv, tem.voff, star); rv = np.where(ok, rv, np.nan)
     with np.errstate(all='ignore'): ph = np.sqrt(np.nansum((W * np.array([r['verr'] * r['photon'] for r in R])) ** 2, 1)) / W.sum(1); chi = np.array([np.nanmedian(1 / r['photon'] ** 2) for r in R])
     return dict(bjd=bjd, rv=rv - np.nanmedian(rv), rv_absolute=float(np.nanmedian(rv)), err=e * f, err_formal=e, err_photon=ph, err_scale=f, half_split=hs, n_chunks=n, chi2=chi, ok=ok, V=V, off=off, sig=sig, W=W, dv=dv)

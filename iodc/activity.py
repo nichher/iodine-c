@@ -40,7 +40,7 @@ def chromatic(V, off, W, lam):
         w = np.where(np.isfinite(v), w, 0); v = np.nan_to_num(v); t = w.sum(); xm, vm = w @ x / t, w @ v / t; return (w * (x - xm)) @ (v - vm) / (w @ (x - xm) ** 2)
     for i in range(len(V)):
         v = V[i] - off; w = np.where(np.isfinite(v), W[i], 0)
-        if (w > 0).sum() < 100: continue
+        if (w > 0).sum() < 60: continue
         S[i] = slope(v, w); E[i] = np.std([slope(v, w * rng.poisson(1.0, len(w))) for _ in range(100)])
     return S - np.nanmedian(S), E
 
@@ -107,7 +107,7 @@ def nightly(O, R, v, tem, star):
     for i, o in enumerate(O):
         z = o.meta
         if 'act_flux' not in z.files: continue
-        q = [indices(f, e, w, z['act_order'], star['rv0'] - b, s) for f, e, w, b, s in zip(z['act_flux'], z['act_err'], z['act_wave'], z['act_bvc'], z['act_saturated'])]
+        q = [indices(f, e, w, z['act_order'], star['rv0'] - b, s) for f, e, w, b, s in zip(*(z[a][o.index] for a in ('act_flux', 'act_err', 'act_wave', 'act_bvc', 'act_saturated')))]
         q = [x for x in q if x['R'] > 0.25 * max(y['R'] for y in q)]      # an exposure cut short or through cloud has no usable blue light
         a = np.array([[x['halpha'], x['halpha_err']] if x.get('halpha_saturated', 0) < 0.002 else [np.nan, np.nan] for x in q]); X['halpha'][i] = mean(a[:, 0], a[:, 1]); s = np.array([s_index(x) for x in q]); X['s_index'][i] = mean(s[:, 0], s[:, 1])
     for k, a in X.items(): out[k], out[k + '_err'] = a.T

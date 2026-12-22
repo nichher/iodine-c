@@ -77,10 +77,10 @@ def extract(S, P, keep_raw=False, min_free_gb=1.0, activity=True):
     return bad
 
 
-def observations(S):
+def observations(S, per_exposure=False, midpoint='flux'):
     f = sorted(glob.glob(S.path('nights', '*_*.npz')))
     if not f: raise FileNotFoundError(f'no extracted nights in {S.path("nights")}: run `iodine-c extract` first')
-    return [nights.load(x) for x in f]
+    return [o for x in f for o in nights.load(x, per_exposure, midpoint)]
 
 
 # ---------------------------------------------------------------- template
@@ -143,19 +143,18 @@ def get_profile(S, O=None, tem=None, choice=None):
     p = profile.choose(S.info['name'], m); profile.save(p, f); return p
 
 
-def _fold(S, O, prof, tem):
-    h = hashlib.sha256(json.dumps([prof['checksum'], [[o.night, o.ids] for o in O], hashlib.sha256(tem.flux.tobytes()).hexdigest()]).encode()).hexdigest()[:12]; return S.path('fits', h)
+def _fold(S, O, prof, tem, kind):
+    h = hashlib.sha256(json.dumps([prof['checksum'], [[o.night, o.ids, round(o.jd, 7)] for o in O], hashlib.sha256(tem.flux.tobytes()).hexdigest()]).encode()).hexdigest()[:12]; return S.path('fits', kind + '_' + h)
 
 
-def do_fit(S, choice=None, cores=1, keep_old=False):
+def do_fit(S, choice=None, cores=1, per_exposure=False, midpoint=None):
     """Fits all nights; a rerun with the same nights, template and profile reads the stored results."""
     from . import fit, profile
-    O = observations(S)
+    midpoint = midpoint or ('geometric' if choice == 'v2' else 'flux'); O = observations(S, per_exposure, midpoint)
     if not os.path.exists(S.path('template.npz')): raise FileNotFoundError('no template yet: run `iodine-c extract` first (it also makes the template)')
-    tem, _ = newtemplate.load(S.path('template.npz')); prof = get_profile(S, O, tem, choice); n, o = profile.options(prof); folder = _fold(S, O, prof, tem); o.pop('nthreads', None)
-    if not keep_old:
-        for d in glob.glob(S.path('fits', '*')):
-            if d != folder: shutil.rmtree(d)
+    tem, _ = newtemplate.load(S.path('template.npz')); prof = get_profile(S, O, tem, choice); n, o = profile.options(prof); kind = 'exposure' if per_exposure else 'night'; folder = _fold(S, O, prof, tem, kind); o.pop('nthreads', None)
+    for d in glob.glob(S.path('fits', kind + '_*')):
+        if d != folder: shutil.rmtree(d)      # results of other nights or settings
     R, T = fit.chain(O, tem, atlas(S.cache), n, folder, S.log, cores, **o); return O, R, tem, T, prof
 
 
@@ -177,20 +176,21 @@ def read_csv(path):
     return out
 
 
-def do_combine(S, choice=None, cores=1):
-    """night.csv, activity.csv and chunks.npz from the fits."""
+def do_combine(S, choice=None, cores=1, per_exposure=False, midpoint=None):
+    """night.csv, activity.csv and chunks.npz from the fits; with per_exposure=True exposure.csv, exposure_activity.csv and exposure_chunks.npz."""
     from . import activity, fit, flags
-    O, R, tem, T, prof = do_fit(S, choice, cores); v = fit.velocities(R, O, tem, S.info); fl = []
+    O, R, tem, T, prof = do_fit(S, choice, cores, per_exposure, midpoint); pre = 'exposure_' if per_exposure else ''; main = 'exposure.csv' if per_exposure else 'night.csv'; v = fit.velocities(R, O, tem, S.info); fl = []
     for i, o in enumerate(O):
         use = set(o.ids); f = sorted({x for q in o.frames if q['koaid'] in use for x in q['flags']}); fl.append(f + ([] if v['ok'][i] else ['few_chunks']))
     snr = [float(np.nanmedian(np.where(o.good, o.flux / o.err, np.nan))) for o in O]
-    write_csv(S.path('night.csv'), [(f"{v['bjd'][i]:.6f}", *(round(float(v[k][i]), 3) for k in ('rv', 'err', 'err_photon')), int(v['n_chunks'][i]), round(float(v['chi2'][i]), 3), round(snr[i], 1), ' '.join(fl[i]), ' '.join(o.ids)) for i, o in enumerate(O)], NIGHT)
-    act = activity.nightly(O, R, v, tem, S.info); cols = [k for k in act]; write_csv(S.path('activity.csv'), list(zip([f'{b:.6f}' for b in v['bjd']], *[[float(f'{x:.6g}') for x in act[k]] for k in cols])), ['bjd_tdb'] + cols)
+    rows = [(f"{v['bjd'][i]:.6f}", *(round(float(v[k][i]), 3) for k in ('rv', 'err', 'err_photon')), int(v['n_chunks'][i]), round(float(v['chi2'][i]), 3), round(snr[i], 1), ' '.join(fl[i]), ' '.join(o.ids)) for i, o in enumerate(O)]
+    write_csv(S.path(main), [r + (o.midpoint,) for r, o in zip(rows, O)] if per_exposure else rows, NIGHT + (('midpoint',) if per_exposure else ()))
+    act = activity.nightly(O, R, v, tem, S.info); cols = [k for k in act]; write_csv(S.path(pre + 'activity.csv'), list(zip([f'{b:.6f}' for b in v['bjd']], *[[float(f'{x:.6g}') for x in act[k]] for k in cols])), ['bjd_tdb'] + cols)
     p = np.array([r['p'] for r in R]); from .core import IOD, LSF; shape = lsf_moments(p[:, :, LSF:], prof)
-    np.savez_compressed(S.path('chunks.npz'), schema=SCHEMA, night=[o.night for o in O], bjd_tdb=v['bjd'], velocity=v['V'].astype(np.float32), offset=v['off'].astype(np.float32), scatter=v['sig'].astype(np.float32), weight=v['W'].astype(np.float32), wavelength=tem.w0, order=tem.order,
+    np.savez_compressed(S.path(pre + 'chunks.npz'), schema=SCHEMA, night=[o.night for o in O], bjd_tdb=v['bjd'], velocity=v['V'].astype(np.float32), offset=v['off'].astype(np.float32), scatter=v['sig'].astype(np.float32), weight=v['W'].astype(np.float32), wavelength=tem.w0, order=tem.order,
                         pixel=R[0]['mid'], chi2=np.array([1 / r['photon'] ** 2 for r in R], np.float32), residual=np.array([r['rms'] for r in R], np.float32), iodine_depth=p[:, :, IOD].astype(np.float32), **{'lsf_' + k: x.astype(np.float32) for k, x in shape.items()})
-    json.dump(dict(schema=SCHEMA, star=S.info, made=time.strftime('%FT%TZ', time.gmtime()), rv_absolute_ms=v['rv_absolute'], err_scale=v['err_scale'], half_split_ms=v['half_split'], profile_checksum=prof['checksum'], files={k: sha(S.path(k)) for k in ('night.csv', 'activity.csv', 'chunks.npz', 'template.npz', 'profile.json')}, versions=versions()), open(S.path('result.json'), 'w'), indent=1)
-    ok = v['ok']; S.log(f"{S.info['name']}: {ok.sum()} nights, velocity scatter {np.nanstd(v['rv']):.2f} m/s, median error {np.median(v['err'][ok]):.2f} m/s (photon noise alone {np.median(v['err_photon'][ok]):.2f}) -> {S.path('night.csv')}"); return v
+    json.dump(dict(schema=SCHEMA, star=S.info, made=time.strftime('%FT%TZ', time.gmtime()), rv_absolute_ms=v['rv_absolute'], err_scale=v['err_scale'], half_split_ms=v['half_split'], profile_checksum=prof['checksum'], files={k: sha(S.path(k)) for k in (main, pre + 'activity.csv', pre + 'chunks.npz', 'template.npz', 'profile.json')}, midpoints={k: sum(o.midpoint == k for o in O) for k in ('flux-weighted', 'geometric', 'mixed')}, versions=versions()), open(S.path(pre + 'result.json'), 'w'), indent=1)
+    ok = v['ok']; S.log(f"{S.info['name']}: {ok.sum()} {'exposures' if per_exposure else 'nights'}, velocity scatter {np.nanstd(v['rv']):.2f} m/s, median error {np.median(v['err'][ok]):.2f} m/s (photon noise alone {np.median(v['err_photon'][ok]):.2f}) -> {S.path(main)}"); return v
 
 
 def lsf_moments(P, prof):
@@ -228,7 +228,7 @@ def do_planets(S, mstar=None, nmax=2, tell=True, reuse=False):
         out.append(q)
     resid = F['resid'] if F else v; per, K, _ = PL.limits(t, resid, e)
     r = dict(nights=len(t), planets=out, note=Z['note'], jitter=float(F['jitter']) if F else PL.jitter(v, e), rms=float(np.std(v)), rms_residual=float(np.std(resid)), next_peak=dict(P=float(Z['steps'][-1]['period']), fap=Z['steps'][-1]['fap']) if len(Z['steps']) > len(out) else None,
-             rotation=dict(P=rot[0], fap=rot[1], indicator=rot[2]) if rot else None, limits=dict(period=[float(x) for x in per], K=[float(x) for x in K]), params=[float(x) for x in F['params']] if F else [], mstar=mstar)
+             rotation=dict(P=rot[0], fap=rot[1], indicator=rot[2]) if rot else None, limits=dict(period=[float(x) for x in per], K=[float(x) for x in K]), params=[float(x) for x in F['params']] if F else [], t0=float(F['t0']) if F else 0.0, mstar=mstar)
     json.dump(r, open(S.path('planets.json'), 'w'), indent=1)
     if tell:
         for q in out: S.log(f"signal: P {q['P']:.4f} +- {q['P_err']:.4f} d, K {q['K']:.2f} +- {q['K_err']:.2f} m/s, e {q['e']:.2f}, false-alarm probability {q['fap']:.2g}" + (f", M sin i {q['msini_earth']:.1f} Earth masses" if mstar else '')); [S.log('   caution: ' + c) for c in q['cautions']]
