@@ -19,7 +19,9 @@ class Frames(unittest.TestCase):
     def test_midpoint_says_what_it_used(self):
         from iodc import hires
         self.assertEqual(hires.midpoint(dict(EXPTIME=100, EXM0FWMP=61, EXM0SSUM=5000)), (61.5, 'flux-weighted'))
-        for bad in (dict(EXPTIME=100), dict(EXPTIME=100, EXM0FWMP=0, EXM0SSUM=5000), dict(EXPTIME=100, EXM0FWMP=61, EXM0SSUM=0), dict(EXPTIME=100, EXM0FWMP=130, EXM0SSUM=9)): self.assertEqual(hires.midpoint(bad), (50.0, 'geometric'))
+        self.assertEqual(hires.midpoint(dict(EXPTIME=100, EXM0FWMP=61, EXM0SSUM=5000), False), (50.0, 'geometric'))
+        for none in (dict(EXPTIME=100), dict(EXPTIME=100, EXM0FWMP=61, EXM0SSUM=0)): self.assertEqual(hires.midpoint(none), (50.0, 'geometric'))
+        for bad in (0, 5, 95, 130, -3): self.assertEqual(hires.midpoint(dict(EXPTIME=100, EXM0FWMP=bad, EXM0SSUM=5000)), (50.0, 'geometric-refused'))
 
     def test_clock_disagreement_is_an_error(self):
         from iodc import hires

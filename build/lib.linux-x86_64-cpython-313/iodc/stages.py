@@ -1,0 +1,236 @@
+"""The steps of `iodine-c run`, one function per step, each restartable. Everything of one star lives in one folder:
+
+  plan.json        the star, the nights chosen, and what was left out and why
+  template.npz     the star's own spectrum;  profile.json  the settings used and why
+  nights/          extracted spectra and per-exposure quality (one file per group of exposures)
+  fits/            results of every fitting pass
+  night.csv, activity.csv, chunks.npz, report.html     the results (format: docs/schema.md)"""
+import csv, glob, hashlib, json, os, shutil, time
+import numpy as np
+from . import archive, data, hires, nights, newtemplate
+
+SCHEMA = '3.0'
+FRAME_MB, FLAT_FRAMES, SEC_FRAME, SEC_FIT = 17.7, 10, 4.5, 2.3      # raw file size; seconds per exposure besides download; CPU seconds per night and fitting pass
+
+
+class Star:
+    """Paths of one star's folder, the shared cache, and a log that goes to the screen and to log.txt."""
+
+    def __init__(self, name, out='.', cache=None, star_file=None, quiet=False):
+        self.cache = cache or os.path.join(os.environ.get('IODC_CACHE', os.path.join(os.path.expanduser('~'), '.cache', 'iodine-c'))); os.makedirs(self.cache, exist_ok=True); self.quiet = quiet
+        self.info = json.load(open(star_file)) if star_file else archive.resolve(name, self.cache); self.info.setdefault('name', name); self.info.setdefault('aliases', [name])
+        miss = [k for k in ('ra', 'dec', 'pmra', 'pmdec', 'parallax', 'rv0') if k not in self.info]
+        if miss: raise ValueError(f'the star file lacks {", ".join(miss)}')
+        self.dir = os.path.join(out, archive.key(self.info['name'])); os.makedirs(self.dir, exist_ok=True)
+
+    def path(self, *a): return os.path.join(self.dir, *a)
+
+    def log(self, m):
+        if not self.quiet: print(m, flush=True)
+        with open(self.path('log.txt'), 'a') as f: f.write(time.strftime('%FT%TZ ', time.gmtime()) + m + '\n')
+
+
+def atlas(cache):
+    """The iodine reference spectrum of the Keck cell; fetched once from the NSO archive and converted."""
+    f = os.path.join(cache, 'keck_i2_930317R0.003.npz')
+    if not os.path.exists(f):
+        from . import atlas as A
+        A.fetch(f, archive)
+    z = np.load(f); return z['wave'], z['flux']
+
+
+# ---------------------------------------------------------------- find
+def find(S, max_nights=None, start=None, end=None, dates=None):
+    L = archive.find(S.info, S.cache); N = sorted(L['iodine'])
+    if dates: miss = [d for d in dates if d not in L['iodine']]; N = [d for d in N if d in dates]; [S.log(f'{d}: no supported public iodine exposure of this star') for d in miss]
+    if start: N = [d for d in N if d >= start]
+    if end: N = [d for d in N if d <= end]
+    if max_nights and len(N) > max_nights: N = [N[i] for i in sorted({int(round(k)) for k in np.linspace(0, len(N) - 1, max_nights)})]      # spread evenly over the time span
+    P = dict(star=S.info, nights={d: L['iodine'][d] for d in N}, nights_public=len(L['iodine']), template_nights=L['template'], rejected=L['rejected'], made=time.strftime('%FT%TZ', time.gmtime()))
+    json.dump(P, open(S.path('plan.json'), 'w'), indent=1); return P
+
+
+def plan(S):
+    f = S.path('plan.json')
+    if not os.path.exists(f): raise FileNotFoundError(f'{f} is missing: run `iodine-c find` first')
+    return json.load(open(f))
+
+
+def estimate(S, P, cores=1, mbps=2.5, niter=2):
+    """Rough time and disk for what is still to do."""
+    todo = [d for d in P['nights'] if not os.path.exists(S.path('nights', d + '.done'))]; n = sum(len(P['nights'][d]) for d in todo); fl = 0; last = -10 ** 9
+    for d in sorted(todo):
+        if nights._day(d) - last > nights.FLAT_DAYS: fl += FLAT_FRAMES; last = nights._day(d)
+    t = 0 if os.path.exists(S.path('template.npz')) else 15; mb = FRAME_MB * (n + fl + t); dl = mb / mbps; ex = (n + t) * SEC_FRAME; fit = len(P['nights']) * SEC_FIT * (niter + 1) / max(cores, 1)
+    return dict(nights=len(P['nights']), nights_to_fetch=len(todo), frames=n + fl + t, download_mb=mb, disk_mb=60 + 2.0 * len(P['nights']) + 1.3 * len(P['nights']) * niter + 40, seconds=dl + ex + fit, download_s=dl, extract_s=ex, fit_s=fit)
+
+
+# ---------------------------------------------------------------- extract
+def extract(S, P, keep_raw=False, min_free_gb=1.0, activity=True):
+    A = atlas(S.cache); work = os.path.join(S.cache, 'work'); bad = {}
+    for i, (d, rows) in enumerate(sorted(P['nights'].items())):
+        if os.path.exists(S.path('nights', d + '.done')): continue
+        if shutil.disk_usage(S.dir).free < min_free_gb * 1e9: raise RuntimeError(f'less than {min_free_gb} GB free on the disk: stopped before {d}. Free some space and run the same command again.')
+        try: S.log(f'night {i + 1} of {len(P["nights"])}: {d}, {len(rows)} exposures'); nights.process(S.info, d, rows, S.path('nights'), work, S.cache, A, S.log, activity, keep_raw)
+        except hires.FrameError as e: bad[d] = str(e); S.log(f'{d}: night left out: {e}'); os.makedirs(S.path('nights'), exist_ok=True); json.dump(dict(files=[], failed={'night': str(e)}, frames=[r['koaid'] for r in rows]), open(S.path('nights', d + '.done'), 'w'))
+    if not keep_raw: nights.clean(work)
+    return bad
+
+
+def observations(S, per_exposure=False, midpoint='flux'):
+    f = sorted(glob.glob(S.path('nights', '*_*.npz')))
+    if not f: raise FileNotFoundError(f'no extracted nights in {S.path("nights")}: run `iodine-c extract` first')
+    return [o for x in f for o in nights.load(x, per_exposure, midpoint)]
+
+
+# ---------------------------------------------------------------- template
+def hot_candidates(listing, frame, hours=2.0, n=6):
+    """Iodine exposures of hot stars near a template exposure. Keck observers take them just before and after; they are named by HR number."""
+    ut = lambda r: float(r['koaid'][12:]); C = [r for r in listing if r['koaimtyp'] == 'object' and r['iodin'].upper().startswith('T') and not archive.supported(r) and archive.key(r['targname']).startswith('HR')
+                                                 and abs(ut(r) - ut(frame)) < 3600 * hours and abs(archive.num(r['echangl']) - archive.num(frame['echangl'])) < 2.6e-4]
+    return sorted(C, key=lambda r: abs(ut(r) - ut(frame)))[:n]
+
+
+def make_template(S, P, date=None, keep_raw=False):
+    """Tries the template nights in order of light collected until one works."""
+    if os.path.exists(S.path('template.npz')): return newtemplate.load(S.path('template.npz'))
+    A = atlas(S.cache); work = os.path.join(S.cache, 'work'); T = P['template_nights']; order = [date] if date else sorted(T, key=lambda d: -sum(archive.num(r['sig2nois'], 0) ** 2 for r in T[d][:8]))
+    if not order: raise RuntimeError(f"{S.info['name']}: KOA has no public exposure without iodine in this set-up, so no template can be made. Give one with --template.")
+    why = {}
+    for d in order[:4]:
+        try:
+            if d not in T: raise hires.FrameError('no exposure without iodine on this date')
+            rows = T[d][:5]; hot = hot_candidates(archive.night(d, S.cache), rows[len(rows) // 2])
+            if not hot: raise hires.FrameError('no hot star was observed through iodine near the template exposures')
+            S.log(f'template: {d}, {len(rows)} exposures without iodine, {len(hot)} of hot stars'); pf = nights.pixel_flat(d, rows[0], work, S.cache, S.log)[0]; H = []; F = []
+            for r in hot:
+                try: x = nights._frame(r, pf, work, S.info, A, None, False, keep_raw)
+                except hires.FrameError as e: S.log(f"{r['koaid']}: {e}"); continue
+                S.log(f"{r['koaid']} {r['targname']}: iodine correlation {x['corr']:.2f}, S/N {x['snr']:.0f}")
+                if x['corr'] > 0.8 and x['snr'] > 80 and x['saturated'] < 0.02: H.append(x)
+            if not H: raise hires.FrameError('the hot-star exposures are not usable')
+            for r in rows:
+                like = min(H, key=lambda h: abs(float(h['koaid'][12:]) - float(r['koaid'][12:])))
+                try: F.append(nights._frame(r, pf, work, S.info, None, like, False, keep_raw))
+                except hires.FrameError as e: S.log(f"{r['koaid']}: {e}")
+            F = [f for f in F if f['saturated'] < 0.05]
+            if not F: raise hires.FrameError('no usable exposure without iodine')
+            add = lambda G: data.Obs.from_arrays(np.sum([g['flux'].astype(float) for g in G], 0), np.sqrt(np.sum([g['err'].astype(float) ** 2 for g in G], 0)), np.mean([g['wave'] for g in G], 0), np.mean([g['jd'] for g in G]), np.mean([g['bvc'] for g in G]))
+            star = add(F); tem, q = newtemplate.make(add(H), star, A, S.info['rv0'] - star.bvc)
+            c = q['line_content'] = newtemplate.line_content(tem)
+            if c < 0.02: raise RuntimeError(f"{S.info['name']} has almost no sharp spectral lines (line content {c:.3f}, at least 0.02 needed): it is too hot or spins too fast (above about 50 km/s) for this method")
+            if c < 0.045: S.log(f"WARNING: weak or broad spectral lines (line content {c:.3f}): expect velocity errors several times larger than for a slowly rotating solar-type star")
+            q.update(night=d, star_frames=[f['koaid'] for f in F], hot_frames=[h['koaid'] for h in H], snr=float(np.sqrt(sum(f['snr'] ** 2 for f in F))), snr_hot=float(np.sqrt(sum(h['snr'] ** 2 for h in H))), sha256={g['koaid']: g['sha256'] for g in F + H})
+            newtemplate.save(S.path('template.npz'), tem, **q); S.log(f"template made: S/N {q['snr']:.0f}, hot star S/N {q['snr_hot']:.0f}, fit residual {100 * q['hot_rms']:.2f}%, instrument profile {q['lsf_fwhm_px']:.2f} px wide"); return tem, q
+        except hires.FrameError as e: why[d] = str(e); S.log(f'template from {d} not possible: {e}')
+    raise RuntimeError('no template could be made: ' + '; '.join(f'{d}: {e}' for d, e in why.items()))
+
+
+def sha(path): return hashlib.sha256(open(path, 'rb').read()).hexdigest()
+
+
+# ---------------------------------------------------------------- fit and combine
+def get_profile(S, O=None, tem=None, choice=None):
+    """The star's profile: `choice` ('v2', or a file) if given, else profile.json, else made by the chooser and written."""
+    from . import profile
+    f = S.path('profile.json')
+    if choice == 'v2': p = profile.v2(S.info['name']); profile.save(p, f); return p
+    if choice: p = profile.load(choice); p['star'] = S.info['name']; profile.save(p, f); return p
+    if os.path.exists(f): return profile.load(f)
+    m = {}
+    if O: b = [o.bvc for o in O]; m = dict(nights=len(O), snr=round(float(np.median([np.nanmedian(o.flux / o.err) for o in O])), 1), barycentric_range_kms=round(float(np.ptp(b)) / 1000, 2))
+    if tem is not None: m['line_content'] = round(newtemplate.line_content(tem), 4)
+    p = profile.choose(S.info['name'], m); profile.save(p, f); return p
+
+
+def _fold(S, O, prof, tem, kind):
+    h = hashlib.sha256(json.dumps([prof['checksum'], [[o.night, o.ids, round(o.jd, 7)] for o in O], hashlib.sha256(tem.flux.tobytes()).hexdigest()]).encode()).hexdigest()[:12]; return S.path('fits', kind + '_' + h)
+
+
+def do_fit(S, choice=None, cores=1, per_exposure=False, midpoint=None):
+    """Fits all nights; a rerun with the same nights, template and profile reads the stored results."""
+    from . import fit, profile
+    midpoint = midpoint or ('geometric' if choice == 'v2' else 'flux'); O = observations(S, per_exposure, midpoint)
+    if not os.path.exists(S.path('template.npz')): raise FileNotFoundError('no template yet: run `iodine-c extract` first (it also makes the template)')
+    tem, _ = newtemplate.load(S.path('template.npz')); prof = get_profile(S, O, tem, choice); n, o = profile.options(prof); kind = 'exposure' if per_exposure else 'night'; folder = _fold(S, O, prof, tem, kind); o.pop('nthreads', None)
+    for d in glob.glob(S.path('fits', kind + '_*')):
+        if d != folder: shutil.rmtree(d)      # results of other nights or settings
+    R, T = fit.chain(O, tem, atlas(S.cache), n, folder, S.log, cores, **o); return O, R, tem, T, prof
+
+
+NIGHT = ('bjd_tdb', 'rv_ms', 'err_ms', 'err_photon_ms', 'n_chunks', 'chi2', 'snr', 'flags', 'frames')
+
+
+def write_csv(path, rows, columns):
+    with open(path + '.tmp', 'w', newline='') as f: w = csv.writer(f); w.writerow(columns); [w.writerow(['' if isinstance(x, float) and not np.isfinite(x) else x for x in r]) for r in rows]
+    os.replace(path + '.tmp', path)
+
+
+def read_csv(path):
+    """Columns of one of our CSV files; numbers as arrays (empty = NaN), other columns as lists of text."""
+    R = list(csv.DictReader(open(path))); out = {}
+    for k in (R[0] if R else []):
+        v = [r[k] for r in R]
+        try: out[k] = np.array([float(x) if x != '' else np.nan for x in v])
+        except ValueError: out[k] = v
+    return out
+
+
+def do_combine(S, choice=None, cores=1, per_exposure=False, midpoint=None):
+    """night.csv, activity.csv and chunks.npz from the fits; with per_exposure=True exposure.csv, exposure_activity.csv and exposure_chunks.npz."""
+    from . import activity, fit, flags
+    O, R, tem, T, prof = do_fit(S, choice, cores, per_exposure, midpoint); pre = 'exposure_' if per_exposure else ''; main = 'exposure.csv' if per_exposure else 'night.csv'; v = fit.velocities(R, O, tem, S.info); fl = []
+    for i, o in enumerate(O):
+        use = set(o.ids); f = sorted({x for q in o.frames if q['koaid'] in use for x in q['flags']}); fl.append(f + ([] if v['ok'][i] else ['few_chunks']))
+    snr = [float(np.nanmedian(np.where(o.good, o.flux / o.err, np.nan))) for o in O]
+    rows = [(f"{v['bjd'][i]:.6f}", *(round(float(v[k][i]), 3) for k in ('rv', 'err', 'err_photon')), int(v['n_chunks'][i]), round(float(v['chi2'][i]), 3), round(snr[i], 1), ' '.join(fl[i]), ' '.join(o.ids)) for i, o in enumerate(O)]
+    write_csv(S.path(main), [r + (o.midpoint,) for r, o in zip(rows, O)] if per_exposure else rows, NIGHT + (('midpoint',) if per_exposure else ()))
+    act = activity.nightly(O, R, v, tem, S.info); cols = [k for k in act]; write_csv(S.path(pre + 'activity.csv'), list(zip([f'{b:.6f}' for b in v['bjd']], *[[float(f'{x:.6g}') for x in act[k]] for k in cols])), ['bjd_tdb'] + cols)
+    p = np.array([r['p'] for r in R]); from .core import IOD, LSF; shape = lsf_moments(p[:, :, LSF:], prof)
+    np.savez_compressed(S.path(pre + 'chunks.npz'), schema=SCHEMA, night=[o.night for o in O], bjd_tdb=v['bjd'], velocity=v['V'].astype(np.float32), offset=v['off'].astype(np.float32), scatter=v['sig'].astype(np.float32), weight=v['W'].astype(np.float32), wavelength=tem.w0, order=tem.order,
+                        pixel=R[0]['mid'], chi2=np.array([1 / r['photon'] ** 2 for r in R], np.float32), residual=np.array([r['rms'] for r in R], np.float32), iodine_depth=p[:, :, IOD].astype(np.float32), **{'lsf_' + k: x.astype(np.float32) for k, x in shape.items()})
+    json.dump(dict(schema=SCHEMA, star=S.info, made=time.strftime('%FT%TZ', time.gmtime()), rv_absolute_ms=v['rv_absolute'], err_scale=v['err_scale'], half_split_ms=v['half_split'], profile_checksum=prof['checksum'], files={k: sha(S.path(k)) for k in (main, pre + 'activity.csv', pre + 'chunks.npz', 'template.npz', 'profile.json')}, midpoints={k: sum(o.midpoint == k for o in O) for k in ('flux-weighted', 'geometric', 'mixed')}, versions=versions()), open(S.path(pre + 'result.json'), 'w'), indent=1)
+    ok = v['ok']; S.log(f"{S.info['name']}: {ok.sum()} {'exposures' if per_exposure else 'nights'}, velocity scatter {np.nanstd(v['rv']):.2f} m/s, median error {np.median(v['err'][ok]):.2f} m/s (photon noise alone {np.median(v['err_photon'][ok]):.2f}) -> {S.path(main)}"); return v
+
+
+def lsf_moments(P, prof):
+    """Centroid, width (standard deviation) and skewness of the fitted instrument profile, in pixels."""
+    from . import core, profile
+    n, nc, k = P.shape; l = tuple(profile.options(prof)[1]['lsf']); a = np.array([-1.0, 1.0]); m = core.Model(a, a, l); L = np.zeros((n, nc, len(m.x)))
+    for i in range(n):
+        for c in range(nc): L[i, c] = m.lsf_eval(P[i, c]) if np.isfinite(P[i, c]).all() else np.nan
+    L = L / L.sum(2, keepdims=True); mu = L @ m.x; d = m.x - mu[..., None]; s = np.sqrt(np.clip((L * d ** 2).sum(2), 1e-9, None)); return dict(centre=mu, width=s, skew=(L * d ** 3).sum(2) / s ** 3)
+
+
+def versions():
+    import platform, importlib.metadata as M
+    out = dict(python=platform.python_version(), machine=platform.machine())
+    for k in ('iodine-c', 'numpy', 'scipy', 'astropy', 'barycorrpy'):
+        try: out[k] = M.version(k)
+        except M.PackageNotFoundError: out[k] = 'source tree' if k == 'iodine-c' else 'missing'
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__))); h = hashlib.sha256()
+    for f in sorted(glob.glob(os.path.join(src, '*.py')) + glob.glob(os.path.join(src, '*.json'))): h.update(open(f, 'rb').read())
+    out['code_sha256'] = h.hexdigest(); return out
+
+
+# ---------------------------------------------------------------- planets
+def do_planets(S, mstar=None, nmax=2, tell=True, reuse=False):
+    """planets.json: periodogram peaks, orbits, warnings, detection limits. Nights with too few pieces are not used."""
+    from . import activity, planets as PL
+    N = read_csv(S.path('night.csv')); A = read_csv(S.path('activity.csv')); ok = np.isfinite(N['rv_ms']); t, v, e = (N[k][ok] for k in ('bjd_tdb', 'rv_ms', 'err_ms'))
+    if len(t) < 8: r = dict(nights=len(t), note='fewer than 8 nights: no period search'); json.dump(r, open(S.path('planets.json'), 'w'), indent=1); S.log(r['note']); return r
+    act = {k: (x[ok], s[ok]) for k, (x, s) in activity.table({k: np.asarray(a) for k, a in A.items()}).items()}; rot = PL.rotation_hint(t, {k: act[k] for k in ('S index (Ca II)', 'H-alpha index') if k in act}); Z = PL.search(t, v, e, nmax)
+    F = Z['fit']; P = F['planets'] if F else []; out = []
+    for i, p in enumerate(P):
+        q = {k: float(x) for k, x in p.items()}; others = v - PL.model(t, F['params'], F['n'], False, F['t0']) + PL.orbit(t, *F['params'][5 * i:5 * i + 5]); q['fap'] = Z['steps'][i]['fap']
+        q['cautions'] = PL.cautions(p['P'], t, others, act, [b['P'] for j, b in enumerate(P) if j != i], rot[0] if rot and rot[1] < 0.01 else None)
+        if mstar: q['msini_earth'] = float(PL.msini(p['P'], p['K'], p['e'], mstar))
+        out.append(q)
+    resid = F['resid'] if F else v; per, K, _ = PL.limits(t, resid, e)
+    r = dict(nights=len(t), planets=out, note=Z['note'], jitter=float(F['jitter']) if F else PL.jitter(v, e), rms=float(np.std(v)), rms_residual=float(np.std(resid)), next_peak=dict(P=float(Z['steps'][-1]['period']), fap=Z['steps'][-1]['fap']) if len(Z['steps']) > len(out) else None,
+             rotation=dict(P=rot[0], fap=rot[1], indicator=rot[2]) if rot else None, limits=dict(period=[float(x) for x in per], K=[float(x) for x in K]), params=[float(x) for x in F['params']] if F else [], t0=float(F['t0']) if F else 0.0, mstar=mstar)
+    json.dump(r, open(S.path('planets.json'), 'w'), indent=1)
+    if tell:
+        for q in out: S.log(f"signal: P {q['P']:.4f} +- {q['P_err']:.4f} d, K {q['K']:.2f} +- {q['K_err']:.2f} m/s, e {q['e']:.2f}, false-alarm probability {q['fap']:.2g}" + (f", M sin i {q['msini_earth']:.1f} Earth masses" if mstar else '')); [S.log('   caution: ' + c) for c in q['cautions']]
+        if not out: S.log(f"no significant period (best: {Z['steps'][0]['period']:.2f} d, false-alarm probability {Z['steps'][0]['fap']:.2g})")
+    return r

@@ -1,0 +1,4 @@
+include LICENSE NOTICE CHANGELOG.md CITATION.cff Makefile
+recursive-include src *.c *.h *.cu
+recursive-include iodc/ref *
+recursive-include tests *.py *.json *.npz

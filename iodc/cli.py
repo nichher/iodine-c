@@ -36,11 +36,11 @@ def parser():
         p.add_argument('--nights', type=_nights, default=60, metavar='N|all|DATES', help='number of nights, spread evenly over the years (default 60), "all", or dates separated by commas'); p.add_argument('--start', help='first date, YYYYMMDD'); p.add_argument('--end', help='last date')
     def fitopt(p): p.add_argument('--profile', help='"v2", or a profile.json (default: the star\'s own)'); p.add_argument('--cores', type=int, default=1, help='CPU cores for the fit (default 1)'); p.add_argument('--per-exposure', action='store_true', help='also one velocity per exposure (exposure.csv)'); p.add_argument('--midpoint', choices=('flux', 'geometric'), help='time of an exposure: flux = from the exposure meter where the header has it (default), geometric = half the exposure time (default with --profile v2)')
     def runopt(p): choice(p); fitopt(p); p.add_argument('--dry-run', action='store_true', help='only show the plan and the estimate'); p.add_argument('--fresh', action='store_true', help='throw away earlier results of the star and start again'); p.add_argument('--keep-raw', action='store_true', help='do not delete raw frames (18 MB each)')
-    p = add('run', 'everything: find, extract, fit, combine, planets, report'); runopt(p); p.add_argument('--template-date', help='night to make the template from'); p.add_argument('--mstar', type=float, help='mass of the star in solar masses, for minimum planet masses')
+    p = add('run', 'everything: find, extract, fit, combine, planets, report'); runopt(p); p.add_argument('--template-date', help='night to make the template from'); p.add_argument('--template', help='template.npz to use instead of making one'); p.add_argument('--mstar', type=float, help='mass of the star in solar masses, for minimum planet masses')
     p = sub.add_parser('batch', help='run many stars from a list; a star that fails does not stop the others', description='The list has one star per line. For stars given by hand add, separated by commas: ra, dec (degrees), pmra, pmdec (mas/yr), parallax (mas), rv (km/s). Lines starting with # are ignored. The outcome of every star is written to batch.csv; stars that are complete are skipped when the command is given again.')
     p.add_argument('list'); p.add_argument('--out', default='.', help='where the folders of the stars are made'); p.add_argument('--cache'); runopt(p)
     p = add('find', 'list the public iodine nights and write plan.json'); choice(p)
-    p = add('extract', 'fetch and extract the nights of plan.json, one at a time, and make the template'); p.add_argument('--keep-raw', action='store_true'); p.add_argument('--template-date')
+    p = add('extract', 'fetch and extract the nights of plan.json, one at a time, and make the template'); p.add_argument('--keep-raw', action='store_true'); p.add_argument('--template-date'); p.add_argument('--template')
     fitopt(add('fit', 'fit all extracted nights')); fitopt(add('combine', 'write night.csv, activity.csv and chunks.npz'))
     for n, t in (('planets', 'periodogram, orbits, detection limits and warnings from night.csv'), ('report', 'write report.html')):
         p = add(n, t); p.add_argument('--mstar', type=float); p.add_argument('--max-planets', type=int, default=2)
@@ -127,7 +127,7 @@ def execute(a):
         P = _find(S, a); e = _show_plan(S, P, a)
         if a.cmd == 'find' or a.dry_run: return
         if shutil.disk_usage(S.dir).free < (e['disk_mb'] + 500) * 1e6: raise RuntimeError(f"not enough disk space: about {e['disk_mb'] / 1000 + .5:.1f} GB must be free")
-    if a.cmd in ('run', 'extract'): P = stages.plan(S); stages.make_template(S, P, g('template_date'), a.keep_raw); stages.extract(S, P, a.keep_raw)
+    if a.cmd in ('run', 'extract'): P = stages.plan(S); stages.make_template(S, P, g('template_date'), a.keep_raw, g('template')); stages.extract(S, P, a.keep_raw)
     if a.cmd == 'fit': stages.do_fit(S, a.profile, a.cores, a.per_exposure, a.midpoint)
     if a.cmd in ('run', 'combine'):
         stages.do_combine(S, a.profile, a.cores, False, a.midpoint)

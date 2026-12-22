@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iodine-c"
+version = "3.0.0.dev0"
+description = "Radial velocities of stars from public Keck/HIRES iodine-cell spectra: one command from the archive to velocities, activity indicators and a report"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Nicholas Hernandez" }]
+keywords = ["astronomy", "exoplanets", "radial velocity", "iodine cell", "HIRES"]
+classifiers = ["Intended Audience :: Science/Research", "Topic :: Scientific/Engineering :: Astronomy", "Programming Language :: Python :: 3", "Programming Language :: C", "Operating System :: POSIX :: Linux", "Operating System :: MacOS"]
+dependencies = ["numpy>=1.26", "scipy>=1.11", "astropy>=6.0", "barycorrpy>=0.4.4"]
+
+[project.optional-dependencies]
+legacy = ["h5py"]
+test = ["build"]
+
+[project.scripts]
+iodine-c = "iodc.cli:main"
+
+[project.urls]
+Source = "https://github.com/nichher/iodine-c"
+DOI = "https://doi.org/10.5281/zenodo.25532595"
+
+[tool.setuptools]
+packages = ["iodc", "hires2"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+iodc = ["*.json", "ref/*", "*.so"]

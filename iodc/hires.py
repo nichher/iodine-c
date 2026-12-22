@@ -136,13 +136,21 @@ def _side_background(im, cen, lo=5.5, hi=8.5):
     r = np.arange(len(cen)); a = [im[r, np.clip(np.round(cen + s).astype(int), 0, im.shape[1] - 1)] for s in (-hi + .5, -7, -lo - .5, lo + .5, 7, hi - .5)]; return float(np.median(a))
 
 
+MAX_OFF = 0.3      # an exposure-meter midpoint further than this share of the exposure from its middle is not believed
+
+
 def midpoint(h0, exposure_meter=True):
-    """Seconds from the start of the exposure to its middle, and how it was found: 'flux-weighted' from the exposure meter (header card
-    EXM0FWMP, whole seconds rounded down, so half a second is added), or 'geometric' (half the exposure time) when that card is missing or impossible."""
+    """Seconds from the start of the exposure to its middle, and how it was found:
+      flux-weighted      exposure meter, header card EXM0FWMP (whole seconds from the start, rounded down, so half a second is added)
+      geometric          half the exposure time: no exposure meter reading, or not asked for
+      geometric-refused  half the exposure time, because the reading lies outside the exposure or more than 30% of it from the middle
+    That the card counts seconds from the start is tested in docs/midpoint.md."""
     t = float(h0['EXPTIME'])
+    if not exposure_meter: return 0.5 * t, 'geometric'
     try: m, n = float(h0['EXM0FWMP']), float(h0['EXM0SSUM'])
-    except (KeyError, TypeError, ValueError): m = n = 0.0
-    return (min(m + 0.5, t), 'flux-weighted') if exposure_meter and n > 0 and 0 < m < t else (0.5 * t, 'geometric')
+    except (KeyError, TypeError, ValueError): return 0.5 * t, 'geometric'
+    if not n > 0: return 0.5 * t, 'geometric'
+    return (m + 0.5, 'flux-weighted') if 0 <= m < t and abs(m + 0.5 - 0.5 * t) <= max(MAX_OFF * t, 1.0) else (0.5 * t, 'geometric-refused')
 
 
 def times(h0, star, exposure_meter=False, koaid=None):

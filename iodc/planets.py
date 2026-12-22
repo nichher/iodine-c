@@ -148,7 +148,7 @@ def cautions(P, t, v, others, known=(), rotation=None):
     T = np.ptp(t); near = lambda a, b: abs(1 / a - 1 / b) < 1 / T; out = []
     for name, D in (('one day', 1.0), ('one sidereal day', SIDEREAL_DAY), ('half a year', YEAR / 2), ('one year', YEAR), ('the lunar month', MONTH)):
         if near(P, D): out.append(f'the period is that of {name}: calendar effects and errors of the barycentric correction or template have it too')
-    if P > T: out.append('the period is longer than the time covered: period and amplitude are poorly known')
+    if P > T: out.insert(0, 'the period is longer than the time covered: period, amplitude and mass are not measured and must not be used')
     for q in known:
         for name, a in aliases(q).items():
             if near(P, a) and not near(P, q): out.append(f'the period is an alias ({name}) of the {q:.4g}-day signal')
