@@ -139,16 +139,68 @@ def separation(star, r):
     y = int(r['koaid'][3:7]) + int(r['koaid'][7:9]) / 12 - 2000; dec = star['dec'] + star['pmdec'] * y / 3.6e6; c = math.cos(math.radians(dec)); return 3600 * math.hypot((num(r['ra']) - star['ra'] - star['pmra'] * y / 3.6e6 / c) * c, num(r['dec']) - dec)
 
 
-def find(star, cache, radius=0.03, max_age_days=30, within=None):
-    """All public object frames within `radius` degrees of the star; within: nearer than this many arcsec. Returns dict(iodine={night: [rows]}, template={night: [rows]}, rejected={reason: n})."""
+CATALOGUES = {'HD': 'HD', 'HR': 'HR', 'HIP': 'HIP', 'GJ': 'GJ', 'GL': 'GJ', 'GLIESE': 'GJ', 'KIC': 'KIC', 'KOI': 'KOI', 'TIC': 'TIC', 'TOI': 'TOI', 'EPIC': 'EPIC', 'SAO': 'SAO', 'TYC': 'TYC'}
+
+
+def _entry(k):
+    """(catalogue, number, rest) of a name such as HD9407, 9407 (HIRES observers leave out HD), GL15A; None for other names."""
+    import re
+    m = re.fullmatch(r'([A-Z]*)0*(\d+)([A-Z]*)', k)
+    if not m or not (m[1] in CATALOGUES or m[1] == '' and (len(m[2]) > 3 or len(m[2]) == 3 and len(m[3]) < 2)): return None      # 61CYG and 109VIR are not HD numbers
+    return CATALOGUES.get(m[1], 'HD'), m[2], m[3]
+
+
+def classify(target, star):
+    """'same', 'other' or 'unknown': what a target name in the archive says about the star (names: star['name'] and star['aliases']).
+      other    another number of a catalogue in which the star's own number is known (186408 for HD 186427), or a known name of the star plus
+               the letter of a companion (75732B for HD 75732; plain name and A are the same star)
+      unknown  everything else: free names, and catalogues in which the star's number is not known"""
+    t = key(target); al = {key(a) for a in [*star.get('aliases', []), star['name']]} - {''}
+    if not t: return 'unknown'
+    if t in al or 'HD' + t in al or t[:2] == 'HD' and t[2:] in al: return 'same'
+    e = _entry(t); own = [x for x in map(_entry, al) if x and e and x[0] == e[0]]; letter = lambda c: len(c) == 1 and c in 'ABCDEFGH'
+    if own and e[1] not in {x[1] for x in own}: return 'other'
+    pairs = [(x[2], e[2]) for x in own if x[1] == e[1]] if own else [('', t[len(a):]) for a in al if t.startswith(a)] + [(a[-1], t[-1]) for a in al if len(a) > 3 and a[:-1] == t[:-1] and letter(a[-1])]
+    for mine, its in pairs:
+        if mine == its or {mine, its} == {'', 'A'}: return 'same'
+        if letter(its): return 'other'
+    return 'unknown'
+
+
+SAME_PLACE = 20      # arcsec: median distance up to which exposures with an unknown name are taken as the star itself
+
+
+def judge(star, rows):
+    """Which target names in these exposures are the star? Returns {name: dict(n, median_arcsec, verdict)}, verdict one of
+      same, position (unknown name, used because the exposures point at the star), other, elsewhere (unknown name, pointing elsewhere).
+    Single pointings scatter by up to about 50 arcsec, their median by less than 20. If no exposure carries a known name of the star, the most
+    frequent name at its position is taken as one, so that another number of the same catalogue is recognised."""
+    import statistics
+    D = {}
+    for r in rows: D.setdefault(key(r['targname']), []).append(separation(star, r))
+    med = {k: statistics.median([x for x in v if x == x] or [float('inf')]) for k, v in D.items()}; s = dict(star, aliases=[*star.get('aliases', []), star['name']]); adopted = None
+    if not any(classify(k, s) == 'same' for k in D):
+        c = [k for k in D if k and classify(k, s) == 'unknown' and med[k] <= SAME_PLACE]
+        if c: adopted = max(c, key=lambda k: (len(D[k]), k)); s['aliases'].append(adopted)
+    out = {}
+    for k in D: c = classify(k, s); out[k] = dict(n=len(D[k]), median_arcsec=round(med[k], 1), verdict='position' if k == adopted or c == 'unknown' and med[k] <= SAME_PLACE else 'elsewhere' if c == 'unknown' else c)
+    return out, adopted
+
+
+def find(star, cache, radius=0.03, max_age_days=30, within=None, names=False):
+    """All public object frames within `radius` degrees of the star; within: nearer than this many arcsec; names=True: without exposures of other
+    stars (judge). Returns dict(iodine={night: [rows]}, template={night: [rows]}, rejected={reason: n}, names=judge(), adopted=name or None)."""
     ra, dec = star['ra'], star['dec']
     rows = cached(os.path.join(cache, f"frames_{key(star['name'])}.json"), lambda: tap(
         f"select {COLS} from koa_hires where contains(point('ICRS',ra,dec),circle('ICRS',{ra:.5f},{dec:.5f},{radius}))=1 and koaimtyp='object' order by koaid"), max_age_days)
-    out = dict(iodine={}, template={}, rejected={})
+    out = dict(iodine={}, template={}, rejected={}); J, out['adopted'] = judge(star, [r for r in rows if not supported(r)]); out['names'] = J
     for r in rows:
         why = supported(r); sep = separation(star, r)
         if not why and within and sep > within: why = f'more than {within:g} arcsec from the star'
         r['sep'] = round(sep, 1) if sep == sep else None
+        if not why and names:
+            j = J[key(r['targname'])]['verdict']; r['by_position'] = j == 'position' and key(r['targname']) != out['adopted']
+            if j in ('other', 'elsewhere'): why = f"target name '{r['targname'].strip()}': " + ('another star' if j == 'other' else 'not a known name of the star, and not at its position')
         if why: out['rejected'][why] = out['rejected'].get(why, 0) + 1; continue
         kind = 'iodine' if r['iodin'].upper().startswith('T') else 'template'; out[kind].setdefault(r['koaid'][3:11], []).append(r)
     return out
@@ -157,6 +209,14 @@ def find(star, cache, radius=0.03, max_age_days=30, within=None):
 def night(date, cache):
     """Every public frame of one UT date."""
     return cached(os.path.join(cache, f'night_{date}.json'), lambda: tap(f"select {COLS} from koa_hires where koaid like 'HI.{date}%' order by koaid"))
+
+
+def flat_nights(date, days, cache):
+    """{night: [quartz frames]} of all nights within `days` of a date."""
+    import datetime
+    d = datetime.date(int(date[:4]), int(date[4:6]), int(date[6:8])); a, b = ((d + datetime.timedelta(s * days + (s > 0))).strftime('%Y%m%d') for s in (-1, 1)); out = {}
+    for r in cached(os.path.join(cache, f'flats_{date}_{days}.json'), lambda: tap(f"select {COLS} from koa_hires where koaid>='HI.{a}' and koaid<'HI.{b}' and koaimtyp='flatlamp' order by koaid")): out.setdefault(r['koaid'][3:11], []).append(r)
+    return out
 
 
 def flats(listing, frame, n=10):

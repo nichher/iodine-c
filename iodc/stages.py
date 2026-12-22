@@ -48,15 +48,20 @@ def atlas(cache):
 
 
 # ---------------------------------------------------------------- find
-def find(S, max_nights=None, start=None, end=None, dates=None, within=None):
-    L = archive.find(S.info, S.cache, within=within or (None if rules.frozen() else NEAR)); N = sorted(L['iodine'])
+def find(S, max_nights=None, start=None, end=None, dates=None, within=None, also=()):
+    if also: S.info['aliases'] = [*S.info['aliases'], *also]
+    L = archive.find(S.info, S.cache, within=within or (NEAR if rules.safe() else None), names=rules.safe()); N = sorted(L['iodine'])
     if dates: miss = [d for d in dates if d not in L['iodine']]; N = [d for d in N if d in dates]; [S.log(f'{d}: no supported public iodine exposure of this star') for d in miss]
     if start: N = [d for d in N if d >= start]
     if end: N = [d for d in N if d <= end]
     if max_nights and len(N) > max_nights: N = [N[i] for i in sorted({int(round(k)) for k in np.linspace(0, len(N) - 1, max_nights)})]      # spread evenly over the time span
     names = sorted({r['targname'] for d in N for r in L['iodine'][d]})
-    if len(names) > 1: S.log(f"these exposures carry several target names: {', '.join(names)}. If one of them is another star, choose the nights with --nights")
-    P = dict(star=S.info, target_names=names, nights={d: L['iodine'][d] for d in N}, nights_public=len(L['iodine']), template_nights=L['template'], rejected=L['rejected'], made=time.strftime('%FT%TZ', time.gmtime()))
+    if len(names) > 1 and not rules.safe(): S.log(f"these exposures carry several target names: {', '.join(names)}. If one of them is another star, choose the nights with --nights")
+    if rules.safe():
+        if L['adopted']: S.log(f"no exposure carries the name {S.info['name']}; the name used there is taken to be {L['adopted']}")
+        for k, j in sorted(L['names'].items(), key=lambda x: -x[1]['n']):
+            if j['verdict'] != 'same' and k != L['adopted']: S.log(f"target name {k or '(empty)'}: {j['n']} exposures, median {j['median_arcsec']:.0f} arcsec from the star: " + {'other': f'another star, left out (if it is this star: --also "{k}")', 'elsewhere': f'not a known name and not at the position of the star, left out (if it is this star: --also "{k}")', 'position': 'not a known name, but at the position of the star: used, with the flag check_name'}[j['verdict']])
+    P = dict(star=S.info, science=rules.name(), target_names=names, names_judged=L['names'], nights={d: L['iodine'][d] for d in N}, nights_public=len(L['iodine']), template_nights=L['template'], rejected=L['rejected'], made=time.strftime('%FT%TZ', time.gmtime()))
     json.dump(P, open(S.path('plan.json'), 'w'), indent=1); return P
 
 
@@ -70,9 +75,9 @@ def estimate(S, P, cores=1, mbps=2.5, niter=2, njobs=1):
     """Rough time and disk for what is still to do."""
     todo = [d for d in P['nights'] if not nights.is_done(S.path('nights'), d, P['nights'][d], False)]; n = sum(len(P['nights'][d]) for d in todo); fl = 0; last = -10 ** 9
     for d in sorted(todo):
-        if nights._day(d) - last > nights.FLAT_DAYS: fl += FLAT_FRAMES; last = nights._day(d)
+        if rules.safe() or nights._day(d) - last > nights.FLAT_DAYS: fl += FLAT_FRAMES; last = nights._day(d)
     t = 0 if os.path.exists(S.path('template.npz')) else 15; mb = FRAME_MB * (n + fl + t); dl = mb / mbps; ex = (n + t) * SEC_FRAME; fit = len(P['nights']) * SEC_FIT * (niter + 1) / max(cores, 1)
-    return dict(nights=len(P['nights']), nights_to_fetch=len(todo), frames=n + fl + t, download_mb=mb, jobs=njobs, disk_mb=60 + 2.0 * len(P['nights']) + 1.3 * len(P['nights']) * niter + 40, seconds=(dl + ex if njobs == 1 else max(dl, (dl + ex) / njobs)) + fit, download_s=dl, extract_s=ex, fit_s=fit)
+    return dict(nights=len(P['nights']), nights_to_fetch=len(todo), frames=n + fl + t, download_mb=mb, jobs=njobs, disk_mb=60 + (11.2 * fl / FLAT_FRAMES if rules.safe() else 0) + 2.0 * len(P['nights']) + 1.3 * len(P['nights']) * niter + 40, seconds=(dl + ex if njobs == 1 else max(dl, (dl + ex) / njobs)) + fit, download_s=dl, extract_s=ex, fit_s=fit)
 
 
 # ---------------------------------------------------------------- extract
@@ -112,7 +117,10 @@ def hot_candidates(listing, frame, hours=2.0, n=6):
 def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1):
     """Tries the template nights, narrow slits first, then by light collected, until one works with a sharp instrument profile. file: use this template.npz."""
     if file: newtemplate.load(file); shutil.copy(file, S.path('template.npz'))
-    if os.path.exists(S.path('template.npz')): return newtemplate.load(S.path('template.npz'))
+    if os.path.exists(S.path('template.npz')):
+        t = newtemplate.load(S.path('template.npz')); out = set(t[1].get('star_frames', [])) - {r['koaid'] for d in P['template_nights'].values() for r in d}
+        if out and not file: S.log(f"WARNING: the template of {t[1].get('night')} in this folder uses exposures that the present choice leaves out ({', '.join(sorted(out))}). Use --fresh to make a new one")
+        return t
     A = atlas(S.cache); af = atlas_file(S.cache); work = os.path.join(S.cache, 'work'); T = P['template_nights']; slit = lambda d: {'B1': 0, 'B2': 0, 'B3': 0, 'B4': 1, 'B5': 1}.get(T[d][0]['deckname'], 1 if T[d][0]['deckname'][:1] == 'C' else 2)      # narrow slits first: a sharper spectrum
     order = [date] if date else sorted(T, key=lambda d: (slit(d), -sum(archive.num(r['sig2nois'], 0) ** 2 for r in T[d][:8])))
     if rules.frozen() and not date: order = sorted(T, key=lambda d: -sum(archive.num(r['sig2nois'], 0) ** 2 for r in T[d][:8]))[:4]      # most light first, four tries

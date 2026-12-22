@@ -10,7 +10,8 @@ import numpy as np
 from . import archive, flags, hires, rules
 
 GAP_DAYS = 30 / 1440.0
-FLAT_DAYS = 120      # a pixel flat may be used for nights up to this far away (see docs/design.md for the test)
+FLAT_DAYS = 120      # frozen rules: a stored pixel flat may be used for nights up to this far away. Default: the nearest nights are searched up to here, then up to two years
+RULES = 1      # goes up when the default rules change: nights extracted by an earlier build are then not mixed with new ones
 
 
 def _day(d):
@@ -25,12 +26,47 @@ def discard(raw, rows):
         except FileNotFoundError: pass
 
 
-def flat_file(work, date): return os.path.join(work, 'flats', f'flat_{date}.npy')
+def flat_file(work, name):
+    """name: a date (frozen rules), or date_second of the first quartz frame (default)."""
+    return os.path.join(work, 'flats' if len(name) == 8 else 'flats_own', f'flat_{name}.npy')
+
+
+def _make_flat(rows, name, work, raw, keep_raw):
+    from hires2 import extract2 as E
+    raw = raw or os.path.join(work, 'raw'); imgs = 0; f = flat_file(work, name)
+    for r in rows:
+        imgs = imgs + hires.read(archive.download(r, raw))[0].astype(np.float32).astype(float)
+        if not keep_raw: discard(raw, [r])
+    pf, _ = E.pixel_flat([imgs]); t = os.path.join(os.path.dirname(f), 'tmp.npy'); np.save(t, pf.astype(np.float32)); os.replace(t, f); return pf
+
+
+def choose_flat(date, frame, cache, n=10):
+    """Quartz frames for a night by a fixed rule that does not look at what is stored: the night's own, else those of the nearest night that has at
+    least 3 frames with the same grating angles (the earlier one of two equally near), within two years."""
+    rows = archive.flats(archive.night(date, cache), frame, n)
+    if len(rows) >= 3: return rows
+    for days in (FLAT_DAYS, 730):
+        N = archive.flat_nights(date, days, cache)
+        for d in sorted(N, key=lambda d: (abs(_day(d) - _day(date)), d)):
+            rows = archive.flats(N[d], frame, n)
+            if len(rows) >= 3: return rows
+    raise hires.FrameError('no matching flat frames this night or within two years')
 
 
 def pixel_flat(date, frame, work, cache, log, max_days=FLAT_DAYS, n=10, raw=None, keep_raw=False):
+    """Name of the stored pixel-to-pixel response to use for a night (see flat_file), made if it is not there yet."""
+    if not rules.safe(): return _frozen_flat(date, frame, work, cache, log, max_days, n, raw, keep_raw)
+    import fcntl
+    rows = choose_flat(date, frame, cache, n); k = rows[0]['koaid']; name = k[3:11] + '_' + k[12:]; f = flat_file(work, name); os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(os.path.join(os.path.dirname(f), '.lock'), 'w') as lock:      # two programs must not make the same flat
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not os.path.exists(f): pf = _make_flat(rows, name, work, raw, keep_raw); log(f'{k[3:11]}: pixel flat from {len(rows)} quartz frames, pixel scatter {np.std(pf[pf != 1]):.4f}')
+    if k[3:11] != date: log(f'{date}: no matching flats this night; using those of {k[3:11]}')
+    return name
+
+
+def _frozen_flat(date, frame, work, cache, log, max_days, n, raw, keep_raw):
     """Date of the stored pixel-to-pixel response to use for a night: one close in time, else made from up to n quartz frames of the night."""
-    from hires2 import extract2 as E
     import fcntl
     d = os.path.join(work, 'flats'); os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, '.lock'), 'w') as lock:      # two programs must not make the same flat
@@ -40,11 +76,7 @@ def pixel_flat(date, frame, work, cache, log, max_days=FLAT_DAYS, n=10, raw=None
         if len(rows) < 3:
             if have and have[0][0] <= 2 * 365: log(f'{date}: no matching flats; using the flat of {have[0][1]}'); return have[0][1]
             raise hires.FrameError(f'only {len(rows)} matching flat frames this night and no other flat within two years')
-        imgs = 0
-        for r in rows:
-            imgs = imgs + hires.read(archive.download(r, raw or os.path.join(work, 'raw')))[0].astype(np.float32).astype(float)
-            if not keep_raw: discard(raw or os.path.join(work, 'raw'), [r])
-        pf, _ = E.pixel_flat([imgs]); np.save(os.path.join(d, 'tmp.npy'), pf.astype(np.float32)); os.replace(os.path.join(d, 'tmp.npy'), flat_file(work, date))
+        pf = _make_flat(rows, date, work, raw, keep_raw)
         log(f'{date}: pixel flat from {len(rows)} quartz frames, pixel scatter {np.std(pf[pf != 1]):.4f}'); return date
 
 
@@ -57,7 +89,7 @@ def _frame(row, pf, raw, star, atlas, like, activity):
         if not there or getattr(e, 'errno', None): raise
         discard(raw, [row]); archive.download(row, raw); h, jd, bvc, jdf, how, x = use()      # a damaged file that was already in the folder: fetch it once more
     with open(p, 'rb') as f: sha = hashlib.sha256(f.read()).hexdigest()
-    x.update(koaid=row['koaid'], sep=row.get('sep'), jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=float(h['EXPTIME']) if rules.frozen() else hires.exposure_length(h), time_doubt=hires.time_doubt(h), exm=archive.num(h.get('EXM0FWMP')) if archive.num(h.get('EXM0SSUM'), 0) > 0 else None, airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
+    x.update(koaid=row['koaid'], sep=row.get('sep'), jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=hires.length(h), by_position=bool(row.get('by_position')), time_doubt=hires.time_doubt(h), exm=archive.num(h.get('EXM0FWMP')) if archive.num(h.get('EXM0SSUM'), 0) > 0 else None, airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
              progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, **hires.sky(jd, star)); return x
 
 
@@ -70,7 +102,7 @@ def attempt(*a):
         return str(e)[:200]
 
 
-QUALITY = ('koaid', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'exm', 'time_doubt', 'n_segments', 'sep', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'lost_orders', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
+QUALITY = ('koaid', 'by_position', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'exm', 'time_doubt', 'n_segments', 'sep', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'lost_orders', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
 
 
 def _json(x): return {k: (round(v, 6) if isinstance(v, float) and not k.startswith('jd') else v) for k, v in x.items()}
@@ -93,13 +125,14 @@ def is_done(out, date, rows=None, drop=True):
     if not os.path.exists(f): return False
     with open(f) as g: q = json.load(g); s = q.get('science', 'an earlier version')
     if s != rules.name(): raise RuntimeError(f'{date} was extracted with other rules ({s}, now {rules.name()}): use another --out folder, or --fresh to start again')
+    if q.get('rules', 0) != RULES: raise RuntimeError(f'{date} was extracted by a development version: use another --out folder, or --fresh to start again')
     if rows is not None and sorted(q['frames']) != sorted(r['koaid'] for r in rows): [os.remove(p) for p in [f] + [os.path.join(out, x) for x in q['files']] if drop and os.path.exists(p)]; return False
     return True
 
 
 def give_up(out, date, rows, why):
     """Record a night that cannot be used at all."""
-    os.makedirs(out, exist_ok=True); json.dump(dict(files=[], failed={'night': why}, science=rules.name(), frames=[r['koaid'] for r in rows]), open(os.path.join(out, f'{date}.done'), 'w'))
+    os.makedirs(out, exist_ok=True); json.dump(dict(files=[], failed={'night': why}, science=rules.name(), rules=RULES, frames=[r['koaid'] for r in rows]), open(os.path.join(out, f'{date}.done'), 'w'))
 
 
 def finish(star, date, rows, X, out, fd, log=print):
@@ -115,7 +148,7 @@ def finish(star, date, rows, X, out, fd, log=print):
         if groups and x['jd'] - groups[-1][-1]['jd'] < GAP_DAYS: groups[-1].append(x)
         else: groups.append([x])
     files = [f for f in (write(os.path.join(out, f'{date}_{i}.npz'), g, star, fd) for i, g in enumerate(groups)) if f]
-    json.dump(dict(files=[os.path.basename(f) for f in files], failed=failed, flat=fd, science=rules.name(), frames=[r['koaid'] for r in rows]), open(done + '.tmp', 'w'), indent=1); os.replace(done + '.tmp', done)
+    json.dump(dict(files=[os.path.basename(f) for f in files], failed=failed, flat=fd, science=rules.name(), rules=RULES, frames=[r['koaid'] for r in rows]), open(done + '.tmp', 'w'), indent=1); os.replace(done + '.tmp', done)
     log(f"{date}: {len(rows) - len(failed)} of {len(rows)} exposures, {len(files)} group(s), S/N per pixel " + ', '.join(f"{np.sqrt(sum(x['snr'] ** 2 for x in g if not flags.fatal(x['flags']))):.0f}" for g in groups)); return files
 
 

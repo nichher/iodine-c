@@ -1,0 +1,70 @@
+HD 10700: iodine 976 -> 976, without iodine 92 -> 92, nights 278 -> 278
+    kept 1068; in the catalogue under: HD10700 652
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 12051: iodine 700 -> 700, without iodine 15 -> 15, nights 244 -> 244
+    kept 715; in the catalogue under: HD12051 529
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 122064: iodine 211 -> 211, without iodine 10 -> 10, nights 116 -> 116
+    kept 221; in the catalogue under: HD122064 152
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 143761: iodine 633 -> 633, without iodine 5 -> 5, nights 240 -> 240
+    kept 638; in the catalogue under: HD143761 475
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 185144: iodine 1145 -> 1145, without iodine 36 -> 36, nights 335 -> 335
+    kept 1181; in the catalogue under: HD185144 619
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 186427: iodine 539 -> 324, without iodine 9 -> 3, nights 190 -> 173
+    name 186408: 218 exposures, median 40.1 arcsec: other
+    name 186408B: 3 exposures, median 9.7 arcsec: other
+    kept 327; in the catalogue under: HD186427 243
+    left out 221; in the catalogue under: HD186408 162, HD186427 3
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 210277: iodine 132 -> 132, without iodine 2 -> 2, nights 88 -> 88
+    kept 134; in the catalogue under: HD210277 107
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 221354: iodine 511 -> 511, without iodine 16 -> 16, nights 205 -> 205
+    kept 527; in the catalogue under: HD221354 397
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 32147: iodine 645 -> 645, without iodine 52 -> 52, nights 215 -> 215
+    kept 697; in the catalogue under: HD32147 466
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 4628: iodine 301 -> 301, without iodine 8 -> 8, nights 145 -> 145
+    kept 309; in the catalogue under: HD4628 233
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 51419: iodine 239 -> 239, without iodine 9 -> 9, nights 112 -> 112
+    kept 248; in the catalogue under: HD51419 206
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 75732: iodine 771 -> 746, without iodine 55 -> 52, nights 250 -> 235
+    name 75732B: 28 exposures, median 85.3 arcsec: other
+    kept 798; in the catalogue under: HD75732 536
+    left out 28; in the catalogue under: HD75732B 11
+    only the HD number known: the same exposures
+    no known name: the same exposures
+HD 9407: iodine 796 -> 796, without iodine 50 -> 50, nights 256 -> 256
+    name HIP7339: 2 exposures, median 7.9 arcsec: position
+    kept 846; in the catalogue under: HD9407 569
+    left out 0; in the catalogue under: none
+    only the HD number known: the same exposures
+    no known name: the same exposures
+all: 7958 exposures -> 7709

@@ -16,7 +16,7 @@ def cli(*a):
 
 
 class Frames(unittest.TestCase):
-    """The corrections made after the freeze (rules 'next'); test_frozen_rules checks that v3.0 does not use them."""
+    """The corrections made after the freeze (rules 'next'); test_frozen_rules checks that the frozen rules do not use them."""
 
     def setUp(self):
         from iodc import rules
@@ -24,8 +24,11 @@ class Frames(unittest.TestCase):
 
     def test_frozen_rules(self):
         from iodc import flags, hires, rules
-        rules.use('v3.0'); h = dict(EXPTIME=0.6576, ELAPTIME=329, DATE_BEG='2007-12-19T11:58:27', DATE_END='2007-12-19T12:03:58', EXM0FWMP=95, EXM0SSUM=5000); self.assertEqual(hires.midpoint(h), (0.3288, 'geometric')); self.assertGreater(hires.time_doubt(h), 160); self.assertEqual(hires.midpoint(dict(h, EXPTIME=100)), (95.5, 'flux-weighted'))
+        rules.use('frozen'); h = dict(EXPTIME=0.6576, ELAPTIME=329, DATE_BEG='2007-12-19T11:58:27', DATE_END='2007-12-19T12:03:58', EXM0FWMP=95, EXM0SSUM=5000); self.assertEqual(hires.midpoint(h), (0.3288, 'geometric')); self.assertGreater(hires.time_doubt(h), 160); self.assertEqual(hires.midpoint(dict(h, EXPTIME=100)), (95.5, 'flux-weighted'))
         q = dict(saturated=0, corr=.6, snr=200, shift_scatter_px=.2, background=.01, sun_alt=-50, moon_dist=90, moon_lit=.9, moon_alt=30, repaired=300, target='9407', time_doubt=164, n_segments=12, lost_orders=[3]); f = flags.frame(q, STAR); self.assertEqual(f, ['check_orders', 'check_time', 'check_wavelength']); self.assertEqual(flags.fatal(f), [])
+        rules.use('v3.0'); self.assertEqual(hires.midpoint(h), (95.5, 'flux-weighted')); self.assertEqual(hires.midpoint(dict(h, EXM0SSUM=0)), (164.5, 'geometric')); self.assertEqual(flags.frame(q, STAR), ['check_orders', 'time_corrected', 'check_wavelength'])
+        bad = dict(h, ELAPTIME=20, EXM0SSUM=0); self.assertEqual(hires.midpoint(bad), (0.3288, 'geometric')); self.assertIn('check_time', flags.frame(dict(q, time_doubt=hires.time_doubt(bad)), STAR))      # a header that contradicts itself: marked, not lost
+        self.assertEqual(hires.midpoint(dict(h, EXPTIME=300, EXM0FWMP=290)), (290.5, 'flux-weighted'))      # the 30% limit belongs to `next`
         with self.assertRaises(ValueError): rules.use('v9')
 
     def test_midpoint_says_what_it_used(self):
@@ -142,7 +145,7 @@ class CommandLine(unittest.TestCase):
 
     def test_find_with_a_recorded_archive(self):
         from iodc import archive
-        base = dict(filehand='/x', targname='9407', ra='23.6', dec='68.9', iodin='T', deckname='B5', koaimtyp='object', echangl='-0.015', xdangl='-0.098', binning='3,1', sig2nois='100'); rows = [dict(base, koaid=f'HI.2010{m:02d}01.3000{i}') for m in range(1, 13) for i in range(3)] + [dict(base, koaid='HI.20100601.40000', iodin='F'), dict(base, koaid='HI.20100601.40001', binning='1,1')]; old = archive.tap
+        base = dict(filehand='/x', targname='9407', ra='23.6386', dec='68.948', iodin='T', deckname='B5', koaimtyp='object', echangl='-0.015', xdangl='-0.098', binning='3,1', sig2nois='100'); rows = [dict(base, koaid=f'HI.2010{m:02d}01.3000{i}') for m in range(1, 13) for i in range(3)] + [dict(base, koaid='HI.20100601.40000', iodin='F'), dict(base, koaid='HI.20100601.40001', binning='1,1')]; old = archive.tap
         with tempfile.TemporaryDirectory() as d:
             archive.tap = lambda q, timeout=0: rows
             try: rc, o, e = cli('run', 'HD 9407', '--dry-run', '--nights', '4', '--out', d, '--cache', d)
@@ -187,9 +190,56 @@ class Batch(unittest.TestCase):
         from iodc import archive, nights
         s = dict(ra=133.14918, dec=28.3308, pmra=-485.7, pmdec=-233.5); r = lambda ra, dec: dict(koaid='HI.20071220.40060', ra=ra, dec=dec); self.assertLess(archive.separation(s, r('133.14912', '28.33103')), 20); self.assertGreater(archive.separation(s, r('133.17029', '28.31642')), 80)
         with tempfile.TemporaryDirectory() as d:
-            f = os.path.join(d, '20071220.done'); json.dump(dict(files=['20071220_0.npz'], frames=['a', 'b'], science='v3.0'), open(f, 'w')); open(os.path.join(d, '20071220_0.npz'), 'w').close(); k = lambda *n: [dict(koaid=x) for x in n]
+            f = os.path.join(d, '20071220.done'); json.dump(dict(files=['20071220_0.npz'], frames=['a', 'b'], science='v3.0', rules=nights.RULES), open(f, 'w')); open(os.path.join(d, '20071220_0.npz'), 'w').close(); k = lambda *n: [dict(koaid=x) for x in n]
             self.assertTrue(nights.is_done(d, '20071220', k('b', 'a'))); self.assertFalse(nights.is_done(d, '20071220', k('a'), False)); self.assertEqual(len(os.listdir(d)), 2); self.assertFalse(nights.is_done(d, '20071220', k('a'))); self.assertEqual(os.listdir(d), [])
             json.dump(dict(files=[], frames=[], science='next'), open(f, 'w')); self.assertRaises(RuntimeError, nights.is_done, d, '20071220')
+            json.dump(dict(files=[], frames=[], science='v3.0'), open(f, 'w')); self.assertRaises(RuntimeError, nights.is_done, d, '20071220')      # made by a development version
+
+    def test_names_of_other_stars(self):
+        from iodc.archive import classify
+        s = lambda *a: dict(name=a[0], aliases=list(a))
+        for star, same, other, unknown in ((s('HD 186427'), '186427 HD186427 hd186427 186427A', '186408 HD186408 186408b 186427B', '16CygB HIP96901 HR7504 test'), (s('55 Cnc', 'HD 75732', 'HR 3522'), '55cnc 75732 HR3522 HD75732A', '75732b 75732B 55CncB HR3523 HD75733', 'rho1cnc GJ324A'),
+                                           (s('GJ 15 A', 'HD 1326'), 'GL15A GJ15A GJ15 1326', 'GL15B GJ15B 1326B', 'HIP1475'), (s('16 Cyg B'), '16cygb', '16cyga', '186427 186408 16cyg'), (s('61 Cyg A', 'HD 201091'), '61CygA', '201092 61CYGB', '61Cyg GJ820A'), (s('my star'), 'mystar', '', '9407 109VIR')):
+            for v, L in (('same', same), ('other', other), ('unknown', unknown)):
+                for t in L.split(): self.assertEqual(classify(t, star), v, (star['name'], t))
+        self.assertEqual(classify('', s('HD 1')), 'unknown')
+
+    def test_choice_of_exposures(self):
+        """16 Cyg B: exposures of 16 Cyg A, 39 arcsec away, get in under the frozen rules only, for the velocities and for the template; odd names survive."""
+        from iodc import archive, rules, stages
+        s = dict(name='HD 186427', aliases=['HD 186427'], ra=295.4665, dec=50.5175, pmra=-135.15, pmdec=-163.53, parallax=46.7, rv0=-27730.0); base = dict(filehand='/x', iodin='T', deckname='B5', koaimtyp='object', echangl='-0.015', xdangl='-0.098', binning='3,1', sig2nois='100'); rows = []
+        def add(day, name, off, **k): rows.append(dict(base, koaid=f'HI.{day}.{30000 + len(rows)}', targname=name, ra=str(s['ra']), dec=str(s['dec'] + off / 3600 + s['pmdec'] * (int(day[:4]) + int(day[4:6]) / 12 - 2000) / 3.6e6), **k))
+        for d in ('20100101', '20100201', '20100301'): add(d, '186427', 5); add(d, '186408', 39)
+        add('20100401', '186408', 27); add('20100501', 'HIP96901', 8); add('20100601', 'calib', 45); add('20100701', '186427', 80); add('20190715', '186408', 40, iodin='F'); add('20090903', '186427', 4, iodin='F'); old = archive.tap; self.addCleanup(rules.use, 'v3.0')
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, 's.json'); archive.tap = lambda q, timeout=0: rows
+            try:
+                P = {}
+                for sc, extra, star in (('v3.0', (), s), ('frozen', (), s), ('v3.0', ('186408',), s), ('v3.0', (), dict(s, name='16 Cyg B', aliases=[]))): rules.use(sc); json.dump(star, open(f, 'w')); S = stages.Star(star['name'], d, d, f, quiet=True); P[sc, len(extra), star['name']] = stages.find(S, also=extra)
+            finally: archive.tap = old
+        n = lambda p: sorted(r['targname'] for x in p['nights'].values() for r in x); a, b, c, e = P.values(); self.assertEqual(n(a), ['186427'] * 3 + ['HIP96901']); self.assertEqual(list(a['template_nights']), ['20090903']); self.assertEqual(n(e), n(a)); self.assertEqual(len(n(b)), len(rows) - 2); self.assertIn('20190715', b['template_nights'])
+        self.assertEqual(n(c), ['186408'] * 4 + n(a)); self.assertTrue(a['nights']['20100501'][0]['by_position']); self.assertFalse(a['nights']['20100101'][0]['by_position']); self.assertEqual(a['rejected']["target name '186408': another star"], 5)
+
+    def test_flat_does_not_depend_on_what_is_stored(self):
+        from iodc import archive, nights, rules
+        q = lambda d, n, x='-0.098': [dict(koaid=f'HI.{d}.{20000 + 60 * i}', koaimtyp='flatlamp', iodin='F', deckname='B5', echangl='-0.015', xdangl=x, binning='3,1', elaptime='2') for i in range(n)]; sky = {'20100101': q('20100101', 5), '20100110': q('20100110', 2), '20100112': q('20100112', 5, '-0.110'), '20100106': q('20100106', 4), '20100114': q('20100114', 4), '20110301': q('20110301', 4)}; frame = dict(echangl='-0.015', xdangl='-0.098')
+        A = archive.night, archive.flat_nights, nights._make_flat; made = []; self.addCleanup(rules.use, 'v3.0'); archive.night = lambda d, c: sky.get(d, [])
+        archive.flat_nights = lambda d, days, c: {k: v for k, v in sky.items() if abs(nights._day(k) - nights._day(d)) <= days}
+        def make(rows, name, work, raw, keep): made.append(name); np.save(nights.flat_file(work, name), np.ones((2, 2))); return np.ones((2, 2))
+        nights._make_flat = make
+        try:
+            for sc, dates, want in (('v3.0', ('20100101', '20100110', '20100112'), ['20100101', '20100106', '20100114']), ('v3.0', ('20100112', '20100110', '20100101'), ['20100114', '20100106', '20100101']), ('v3.0', ('20101001',), ['20110301']), ('frozen', ('20100101', '20100110', '20100114'), ['20100101'] * 3), ('frozen', ('20100114', '20100110', '20100101'), ['20100114'] * 3)):
+                with tempfile.TemporaryDirectory() as d: rules.use(sc); self.assertEqual([nights.pixel_flat(x, frame, d, d, lambda m: None)[:8] for x in dates], want, (sc, dates))
+            rules.use('v3.0'); sky.pop('20110301')
+            from iodc.hires import FrameError
+            with tempfile.TemporaryDirectory() as d: self.assertRaises(FrameError, nights.pixel_flat, '20140101', frame, d, d, print)
+        finally: archive.night, archive.flat_nights, nights._make_flat = A
+
+    def test_later_steps_follow_the_rules_of_the_plan(self):
+        from iodc import rules
+        self.addCleanup(rules.use, 'v3.0')
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, 'HD9407')); json.dump(dict(star=STAR, science='frozen'), open(os.path.join(d, 'HD9407', 'plan.json'), 'w')); rules.use('v3.0'); rc, _, e = cli('fit', 'HD 9407', '--out', d, '--cache', d, '--science', 'v3.0'); self.assertEqual(rc, 1); self.assertIn('--science frozen', e); cli('fit', 'HD 9407', '--out', d, '--cache', d); self.assertEqual(rules.name(), 'frozen')
 
     def test_quiet_prints_no_names(self):
         import subprocess, sys

@@ -171,13 +171,22 @@ def exposure_length(h0):
     raise FrameError(f"the header does not say how long the exposure was (EXPTIME {t:g} s, ELAPTIME {e:g} s, end minus start {span:g} s)")
 
 
+def length(h0):
+    """The exposure length that the rules in use take. Default: exposure_length(), or EXPTIME (and the flag check_time) when the header contradicts itself."""
+    if not rules.safe(): return float(h0['EXPTIME'])
+    try: return exposure_length(h0)
+    except FrameError:
+        if not rules.frozen(): raise
+        return float(h0['EXPTIME'])
+
+
 def midpoint(h0, exposure_meter=True):
     """Seconds from the start of the exposure to its middle, and how it was found:
       flux-weighted      exposure meter, header card EXM0FWMP (whole seconds from the start, rounded down, so half a second is added)
       geometric          half the exposure time: no exposure meter reading, or not asked for
       geometric-refused  half the exposure time, because the reading lies outside the exposure or more than 30% of it from the middle
     That the card counts seconds from the start is tested in docs/midpoint.md."""
-    t = float(h0['EXPTIME']) if rules.frozen() else exposure_length(h0)
+    t = length(h0)
     if not exposure_meter: return 0.5 * t, 'geometric'
     try: m, n = float(h0['EXM0FWMP']), float(h0['EXM0SSUM'])
     except (KeyError, TypeError, ValueError): return 0.5 * t, 'geometric'

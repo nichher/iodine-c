@@ -14,9 +14,11 @@ TEXT = {      # flag: (what it means, does the frame get left out)
     'twilight': ('the Sun was less than 9 degrees below the horizon', False),
     'moon': ('a bright Moon within 20 degrees: reflected sunlight may contaminate the spectrum', False),
     'cosmic_rays': ('unusually many damaged pixels were repaired', False),
-    'wrong_target': ('the target name in the header does not fit the star', False),
+    'wrong_target': ('the target name in the header is that of another star', False),
+    'check_name': ('the target name is not a known name of the star; the exposure is used because exposures with this name point at the star', False),
     'check_target': ('the telescope pointed more than 60 arcsec from the star: this may be another star (use --radius 60 to leave it out)', False),
-    'check_time': ('the exposure time in the header is doubtful, so the time and the barycentric correction may be wrong (noticed only: the velocity is as the frozen rules give it)', False),
+    'check_time': ('the exposure time in the header is doubtful, so the time and the barycentric correction may be wrong (noticed only)', False),
+    'time_corrected': ('EXPTIME in the header is wrong; ELAPTIME, which fits the start and end stamps, was used', False),
     'check_orders': ('an order of the spectrum seems out of place (noticed only: the velocity is as the frozen rules give it)', False),
     'check_wavelength': ('the wavelength scale rests on few iodine lines (noticed only: the velocity is as the frozen rules give it)', False),
     'check_pieces': ('the pieces of spectrum contradict each other: do not use this velocity (noticed only: it is as the frozen rules give it)', False),
@@ -26,12 +28,9 @@ TEXT = {      # flag: (what it means, does the frame get left out)
 
 
 def names_agree(target, star):
-    """False only when the header names another catalogue star (e.g. HR 1234 for HD 9407). Free-form names are not judged."""
-    from .archive import key
-    t = key(target); al = {key(a) for a in star.get('aliases', []) + [star['name']]}
-    if t in al or 'HD' + t in al or not t: return True
-    import re
-    return not (re.fullmatch(r'(HD|HR|HIP)?\d+[AB]?', t) and re.sub(r'\D', '', t) not in {re.sub(r'\D', '', a) for a in al}) or not any(re.fullmatch(r'HD\d+', a) for a in al)
+    """False only when the header names another star (archive.classify)."""
+    from .archive import classify
+    return classify(target, star) != 'other'
 
 
 def frame(q, star, limits=LIMITS):
@@ -42,7 +41,8 @@ def frame(q, star, limits=LIMITS):
     if q['corr'] < L['corr']: out.append('order_match')
     if q.get('lost_orders'): out.append('check_orders' if rules.frozen() else 'lost_order')
     if (q.get('sep') or 0) > 60: out.append('check_target')
-    if rules.frozen() and not abs(q.get('time_doubt', 0.0)) < 5: out.append('check_time')
+    doubt = abs(q.get('time_doubt') or 0.0)      # nan: the header contradicts itself
+    if rules.frozen() and not doubt < 5: out.append('time_corrected' if rules.safe() and doubt == doubt else 'check_time')
     if rules.frozen() and q.get('n_segments', 99) < 20: out.append('check_wavelength')
     if q['snr'] < L['snr_low']: out.append('low_snr')
     if q['shift_scatter_px'] > L['shift_scatter']: out.append('wavelength')
@@ -51,6 +51,7 @@ def frame(q, star, limits=LIMITS):
     if q['moon_dist'] < L['moon_dist'] and q['moon_lit'] > 0.5 and q['moon_alt'] > 0: out.append('moon')
     if q['repaired'] > L['repaired']: out.append('cosmic_rays')
     if not names_agree(q['target'], star): out.append('wrong_target')
+    elif q.get('by_position'): out.append('check_name')
     return out
 
 
