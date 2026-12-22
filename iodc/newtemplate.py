@@ -67,6 +67,12 @@ def make(hot, star, atlas, voff, opt=None):
     return T, dict(hot_rms=float(np.nanmedian(fit['rms'])), lsf_fwhm_px=fit['fwhm'], iodine_depth=float(np.nanmedian(fit['iod'])), unusable=int(bad.sum()))
 
 
+def line_content(T):
+    """Median scatter of the template flux within a piece: how much line structure there is to measure a velocity from.
+    HD 9407 (G6.5) 0.09; the same star spun up to 20 km/s 0.04, to 40 km/s 0.025, to 80 km/s 0.01."""
+    return float(np.nanmedian(np.nanstd(T.flux[T.ok], 1))) if T.ok.any() else 0.0
+
+
 def save(path, T, **meta):
     import json, os
     np.savez_compressed(path + '.tmp.npz', meta=json.dumps(meta), **{k: getattr(T, k) for k in ('w0', 'w1', 'order', 'pix0', 'bvc', 'voff', 'wave')}, flux=T.flux.astype(np.float32)); os.replace(path + '.tmp.npz', path)

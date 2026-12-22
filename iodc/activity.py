@@ -87,3 +87,36 @@ def indices(flux, err, wave, order, v, saturated=None):
     w, f, e = get(91); d = _recentre(w, f, CAK, 8.0); w = w - d; out['K'], out['K_err'] = _band(w, f, e, CAK - 1.09, CAK + 1.09, CAK); out['V'], out['V_err'] = _band(w, f, e, *BAND_V)
     w, f, e = get(90); d2 = _recentre(w, f, CAH, 1.2); w = w - d; out['H'], out['H_err'] = _band(w, f, e, CAH - 1.09, CAH + 1.09, CAH); w, f, e = get(89); out['R'], out['R_err'] = _band(w - d, f, e, *BAND_R)
     return out
+
+
+# ---------------------------------------------------------------- per night
+def s_index(q, a=None):
+    """S on the Mount Wilson scale from the bands of `indices`: S = a (H / Rh + K / Rk), where Rh and Rk are the continuum at the two lines,
+    interpolated (in the logarithm) between the side bands V and R. The usual (H + K) / (R + V) moves when blue light is lost at the slit;
+    this form does not (docs/activity.md). a: iodc/ref/s_index.json, one constant fitted to published values (scripts/v3/s_calibration.py)."""
+    a = a or json.load(open(os.path.join(HERE, 'ref', 's_index.json')))['a']; lr, lv = np.log(q['R']), np.log(q['V']); x = lambda lam: (lam - 3901.0) / 100.0
+    h, k = q['H'] / np.exp(x(CAH) * lr + (1 - x(CAH)) * lv), q['K'] / np.exp(x(CAK) * lr + (1 - x(CAK)) * lv); s = a * (h + k)
+    c = np.hypot(q['R_err'] / q['R'], q['V_err'] / q['V']); return s, a * np.sqrt((h * q['H_err'] / q['H']) ** 2 + (k * q['K_err'] / q['K']) ** 2 + ((h + k) * c * 0.7) ** 2)
+
+
+def nightly(O, R, v, tem, star):
+    """Columns of activity.csv, one value and error per night. Exposures of a night are averaged; the error is the larger of the
+    photon error and the scatter between the exposures."""
+    n = len(O); out = {}; crx, ce = chromatic(np.where(v['ok'][:, None], v['V'], np.nan), v['off'], v['W'], tem.w0); out['crx_ms'], out['crx_err_ms'] = crx, ce; out['dlw_m2s2'], out['dlw_err_m2s2'] = combine_width(R)
+    X = {k: np.full((n, 2), np.nan) for k in ('halpha', 's_index')}; mean = lambda a, e: (np.nan, np.nan) if not np.isfinite(a).any() else (np.nanmean(a), max(np.sqrt(np.nansum(e ** 2)), np.nanstd(a, ddof=1) * np.sqrt(np.isfinite(a).sum()) if np.isfinite(a).sum() > 1 else 0) / np.isfinite(a).sum())
+    for i, o in enumerate(O):
+        z = o.meta
+        if 'act_flux' not in z.files: continue
+        q = [indices(f, e, w, z['act_order'], star['rv0'] - b, s) for f, e, w, b, s in zip(z['act_flux'], z['act_err'], z['act_wave'], z['act_bvc'], z['act_saturated'])]
+        q = [x for x in q if x['R'] > 0.25 * max(y['R'] for y in q)]      # an exposure cut short or through cloud has no usable blue light
+        a = np.array([[x['halpha'], x['halpha_err']] if x.get('halpha_saturated', 0) < 0.002 else [np.nan, np.nan] for x in q]); X['halpha'][i] = mean(a[:, 0], a[:, 1]); s = np.array([s_index(x) for x in q]); X['s_index'][i] = mean(s[:, 0], s[:, 1])
+    for k, a in X.items(): out[k], out[k + '_err'] = a.T
+    return out
+
+
+NAMES = dict(crx_ms='chromatic index', dlw_m2s2='line width', halpha='H-alpha index', s_index='S index (Ca II)')
+
+
+def table(A):
+    """{name: (values, errors)} from the columns of activity.csv."""
+    e = dict(crx_ms='crx_err_ms', dlw_m2s2='dlw_err_m2s2', halpha='halpha_err', s_index='s_index_err'); return {NAMES[k]: (np.asarray(A[k], float), np.asarray(A[e[k]], float)) for k in e if k in A and np.isfinite(np.asarray(A[k], float)).sum() > 2}

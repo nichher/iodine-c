@@ -82,7 +82,7 @@ def _peak(c):
     d = c[k - 1] - 2 * c[k] + c[k + 1]; return k + 0.5 * (c[k - 1] - c[k + 1]) / d, float(c[k])
 
 
-def identify(spec, atlas, lag=60, nseg=6, min_corr=0.15):
+def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
     """spec: [ntrace, nrow] extracted spectra in detector order, taken through the iodine cell.
     Returns index of the trace that is reference order k (k = 0..15), wavelength [16, nrow], and a dict of quality numbers.
     Raises FrameError when the iodine lines are not found (no cell in the beam, too faint, or another set-up)."""
@@ -114,6 +114,15 @@ def identify(spec, atlas, lag=60, nseg=6, min_corr=0.15):
 
 
 # ---------------------------------------------------------------- one frame
+def trace(im):
+    """Traces of the orders (hires2/extract2.py); an image without continuous orders (arc lamp, bias, closed shutter) is a FrameError."""
+    from hires2 import extract2 as E
+    try: tr = E.trace_orders(im)
+    except (ValueError, IndexError, np.linalg.LinAlgError) as e: raise FrameError('no continuous spectral orders in this image: not a star exposure, or no light') from e
+    if len(tr) < 10: raise FrameError(f'only {len(tr)} spectral orders found: no star, or far too little light')
+    return tr
+
+
 def _side_background(im, cen, lo=5.5, hi=8.5):
     """Median background (e- per pixel) beside a trace."""
     r = np.arange(len(cen)); a = [im[r, np.clip(np.round(cen + s).astype(int), 0, im.shape[1] - 1)] for s in (-hi + .5, -7, -lo - .5, lo + .5, 7, hi - .5)]; return float(np.median(a))
@@ -144,8 +153,7 @@ def extract(path, pixel_flat, atlas=None, like=None, activity=True):
     `like`, the result of an iodine frame of the same night with the same grating angles.
     Returns dict: flux, err, wave [16, 4076] (green CCD), quality numbers, and with activity=True the four orders of H-alpha and Ca II H & K."""
     from hires2 import extract2 as E
-    im, var, gpm, sat = read(path); pf = 1.0 if pixel_flat is None else pixel_flat; im = im / pf; var = var / pf ** 2; tr = E.trace_orders(im)
-    if len(tr) < 10: raise FrameError(f'only {len(tr)} spectral orders found: no star, or far too little light')
+    im, var, gpm, sat = read(path); pf = 1.0 if pixel_flat is None else pixel_flat; im = im / pf; var = var / pf ** 2; tr = trace(im)
     X = [E.extract_order(im, var, gpm, c) for c in tr]; F = np.array([a[0] for a in X]); S = np.array([a[1] for a in X]); rep = np.array([a[2] for a in X])
     if atlas is not None: idx, wave, q = identify(F, atlas)
     else:      # no iodine: the orders lie where they lay in the iodine frame, apart from a common shift along the slit

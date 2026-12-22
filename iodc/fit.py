@@ -22,21 +22,27 @@ def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
     """niter rounds of template improvement; every night is measured with a template made without it.
     With fewer than 5 nights the template is not improved. Returns one light result per night (chunk arrays), and the full template."""
     if len(O) < 5 and niter: log(f'only {len(O)} nights: the template is used as it is, without improvement'); niter = 0
-    if cache: os.makedirs(cache, exist_ok=True)
+    if cache:
+        os.makedirs(cache, exist_ok=True); done = os.path.join(cache, 'template.pkl')
+        if os.path.exists(done) and all(os.path.exists(os.path.join(cache, f'final_{o.night}.pkl')) for o in O): return [_keep(os.path.join(cache, f'final_{o.night}.pkl'), None) for o in O], _keep(done, None)
     f = lambda name: os.path.join(cache, name + '.pkl') if cache else None
-    T = tem; loo = [tem.flux.copy() for _ in O]
+    T = tem; loo = [tem.flux.copy() for _ in O] if niter else [tem.flux] * len(O)
     for k in range(1, niter + 1):
         F = pipeline.Fitter(atlas, T, nthreads=nthreads, **opt); R = []
         for i, o in enumerate(O): R.append(_keep(f(f'round{k}_{o.night}'), lambda: _slim(F(o)))); log(f'round {k} of {niter}: night {i + 1} of {len(O)}') if (i + 1) % 10 == 0 or i + 1 == len(O) else None
-        def solve():
-            S = template.Stack(atlas, T, R, lsf=opt.get('lsf')); full = S.solve(())[0].flux; return full, [(S.solve({i})[0].flux - T.flux).astype(np.float64) for i in range(len(O))]
-        full, d = _keep(f(f'stack{k}'), solve); loo = [a + b for a, b in zip(loo, d)]; T = tem.copy(flux=full)
+        S = template.Stack(atlas, T, R, lsf=opt.get('lsf')); full = S.solve(())[0].flux
+        for i in range(len(O)): loo[i] += S.solve({i})[0].flux - T.flux
+        T = tem.copy(flux=full); del S, R
     out = []
     for i, o in enumerate(O):
         def last():
             Ti = tem.copy(flux=loo[i]); r = pipeline.Fitter(atlas, Ti, nthreads=nthreads, **opt)(o); s = {k: r[k] for k in LIGHT if k in r}
             s['rms'] = np.nanstd(np.where(r['sw'] > 0, r['flux'] / r['model'] - 1, np.nan), 1); s['photon'] = _photon(o, r, Ti); s.update(activity.line_width(r, Ti, atlas, opt)); return s
         out.append(_keep(f(f'final_{o.night}'), last))
+    if cache: _keep(f('template'), lambda: T)
+    if cache:      # the passes in between are only needed for a restart
+        for g in os.listdir(cache):
+            if g.startswith('round'): os.remove(os.path.join(cache, g))
     return out, T
 
 

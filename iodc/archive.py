@@ -6,6 +6,8 @@ import csv, io, json, os, time, urllib.error, urllib.parse, urllib.request
 TAP = 'https://koa.ipac.caltech.edu/TAP'
 GET = 'https://koa.ipac.caltech.edu/cgi-bin/getKOA/nph-getKOA?return_mode=json&filehand='
 SIMBAD = 'https://simbad.cds.unistra.fr/simbad/sim-tap/sync'
+MAST = 'https://mast.stsci.edu/api/v0/invoke'
+GAIA = 'https://gea.esac.esa.int/tap-server/tap/sync'
 COLS = 'koaid,filehand,targname,ra,dec,date_obs,ut,elaptime,iodin,deckname,fil1name,koaimtyp,echangl,xdangl,xdname,binning,progid,progpi,sig2nois,airmass'
 AGENT = {'User-Agent': 'iodine-c (public archive access)'}
 PAUSE = 0.5
@@ -63,20 +65,43 @@ def key(name):
     return ''.join(c for c in name.upper() if c.isalnum())
 
 
+def _simbad(name):
+    safe = ' '.join(name.replace("'", "''").split())
+    q = f"select main_id,ra,dec,pmra,pmdec,plx_value,rvz_radvel,sp_type from basic join ident on oidref=oid where id='{safe}'"
+    rows = list(csv.DictReader(io.StringIO(_get(SIMBAD + '?' + urllib.parse.urlencode(dict(request='doQuery', lang='adql', format='csv', query=q)), tries=2).decode())))
+    if not rows: return None
+    r = rows[0]; f = lambda c: float(r[c]) if r[c] else 0.0
+    if not (r['pmra'] and r['plx_value'] and r['rvz_radvel']): raise ArchiveError(f'SIMBAD has no proper motion, parallax or velocity for {name}')
+    return dict(name=name, aliases=[name], ra=f('ra'), dec=f('dec'), pmra=f('pmra'), pmdec=f('pmdec'), parallax=f('plx_value'), rv0=1000 * f('rvz_radvel'), sptype=r['sp_type'], source='SIMBAD')
+
+
+def _gaia(name):
+    """Position from the MAST name service, then proper motion, parallax and velocity of the brightest Gaia DR3 star there, moved to the year 2000."""
+    import math
+    req = json.dumps(dict(service='Mast.Name.Lookup', params=dict(input=name, format='json'), format='json')); r = json.loads(_get(MAST + '?' + urllib.parse.urlencode(dict(request=req)), tries=2)).get('resolvedCoordinate') or []
+    if not r: return None
+    ra, dec = float(r[0]['ra']), float(r[0]['decl'])
+    q = f"select top 1 source_id,ra,dec,pmra,pmdec,parallax,radial_velocity,phot_g_mean_mag from gaiadr3.gaia_source where 1=contains(point('ICRS',ra,dec),circle('ICRS',{ra:.6f},{dec:.6f},0.017)) and parallax is not null order by phot_g_mean_mag"
+    rows = list(csv.DictReader(io.StringIO(_get(GAIA + '?' + urllib.parse.urlencode(dict(REQUEST='doQuery', LANG='ADQL', FORMAT='csv', QUERY=q)), tries=2).decode())))
+    if not rows or float(rows[0]['phot_g_mean_mag']) > 12 or not rows[0]['radial_velocity']: raise ArchiveError(f'no bright Gaia star with a velocity at the position of {name} (Gaia lacks the very brightest stars)')
+    g = {k: float(v) for k, v in rows[0].items() if k != 'source_id'}; d0 = g['dec'] - 16 * g['pmdec'] / 3.6e6; r0 = g['ra'] - 16 * g['pmra'] / 3.6e6 / math.cos(math.radians(g['dec']))
+    if math.hypot((r0 - ra) * math.cos(math.radians(dec)), d0 - dec) * 3600 > 5: raise ArchiveError(f'the brightest Gaia star near {name} is not at its position')
+    return dict(name=name, aliases=[name], ra=r0, dec=d0, pmra=g['pmra'], pmdec=g['pmdec'], parallax=g['parallax'], rv0=1000 * g['radial_velocity'], sptype='', source='Gaia DR3 ' + rows[0]['source_id'] + ', name from MAST')
+
+
 def resolve(name, cache=None):
-    """Coordinates (J2000, degrees), proper motion (mas/yr), parallax (mas), velocity (m/s) and spectral type of a star.
-    Looks in the bundled list first, then asks SIMBAD."""
+    """Coordinates (J2000, degrees), proper motion (mas/yr), parallax (mas), velocity (m/s) of a star: from the bundled list, else SIMBAD,
+    else MAST and Gaia. The source is kept with the result."""
     k = key(name); known = {key(a): dict(s, name=s['name']) for s in json.load(open(os.path.join(HERE, 'ref', 'stars.json'))) for a in s['aliases']}
     if k in known: return known[k]
     def ask():
-        safe = ' '.join(name.replace("'", "''").split())
-        q = f"select main_id,ra,dec,pmra,pmdec,plx_value,rvz_radvel,sp_type from basic join ident on oidref=oid where id='{safe}'"
-        try: txt = _get(SIMBAD + '?' + urllib.parse.urlencode(dict(request='doQuery', lang='adql', format='csv', query=q)), tries=2).decode()
-        except ArchiveError as e: raise ArchiveError(f'SIMBAD cannot be reached ({e}). Try later, or give the star yourself: --star-file star.json (see docs/tutorial.md)') from e
-        rows = list(csv.DictReader(io.StringIO(txt)))
-        if not rows: raise ArchiveError(f"SIMBAD does not know '{name}'. Check the spelling, or use --star-file")
-        r = rows[0]; f = lambda c, d=0.0: float(r[c]) if r[c] else d
-        return dict(name=name, aliases=[name], ra=f('ra'), dec=f('dec'), pmra=f('pmra'), pmdec=f('pmdec'), parallax=f('plx_value'), rv0=1000 * f('rvz_radvel'), sptype=r['sp_type'], source='SIMBAD')
+        why = []
+        for f in (_simbad, _gaia):
+            try: r = f(name)
+            except (ArchiveError, ValueError, KeyError) as e: why.append(str(e)); continue
+            if r: return r
+            why.append(f"{'SIMBAD' if f is _simbad else 'MAST'} does not know this name")
+        raise ArchiveError(f"cannot look up '{name}' ({'; '.join(why)}). Give the star by hand: --ra --dec --pmra --pmdec --parallax --rv (degrees, mas/yr, mas, km/s)")
     return cached(os.path.join(cache, f'star_{k}.json'), ask) if cache else ask()
 
 
