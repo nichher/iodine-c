@@ -49,6 +49,27 @@ the two stars are so alike that the pieces of spectrum agree with each other.
 - The night of the template matters by about 2 m/s. On three tuning stars, night velocities made with two templates differ by 2.1 to 2.3 m/s rms.
   The average of the two lowers d from 2.22 to 1.84 m/s, pooled. This is not in version 3; it has to pass a test of its own first.
 
+## Do the velocities follow the motion of the Earth?
+
+They must not: the true velocity of a star has nothing to do with the Earth's orbit, so a slope of (ours - published) against the barycentric velocity is
+an error of the method. Looked at after the score was known (`scripts/v3/barycentric_slope.py`, `out/v3_barycentric_slope.txt`), in m/s per km/s:
+
+| stars | nights | slope |
+|---|---|---|
+| six steady held-out stars | 71 | -0.002 +- 0.018 |
+| four tuning stars | 77 | +0.001 +- 0.019 |
+| HD 143761 (rho CrB) | 20 | +0.143 +- 0.048 |
+| HD 210277 | 20 | +0.086 +- 0.038 |
+| 16 Cyg B, clean nights | 9 | -0.127 +- 0.138 |
+| all thirteen | 197 | +0.021 +- 0.012 |
+
+No sign of it in the ten steady and tuning stars, each one within 1.1 sigma. **Two planet hosts show a weak slope** (3.0 and 2.3 sigma; up to 5 m/s over the
+Earth's full swing). With thirteen stars, one of 3 sigma could still be chance, two are less likely to be. The cause is not known.
+
+This test has a blind spot. The nights here are spread over years. A star observed within one season only sees a few km/s of the swing, and
+drift in time and slope then look the same: HD 185144, with 9 km/s, allows any slope up to about 0.5. In other use we have seen a stronger drift of this kind in a star
+observed in one season. **Do not trust a slow drift within one season, or one that follows the barycentric velocity.**
+
 ## Version 2 and version 3
 
 Same four tuning stars, same score (rms with N, the version 2 convention): pooled 3.86 m/s with version 2 (all nights), 2.48 with version 3; three

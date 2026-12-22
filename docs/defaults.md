@@ -10,7 +10,7 @@ from the same spectra (HD 12051; `scripts/v3/frozen_check.py`, `out/v3_frozen_ch
 | distance from the star | up to 108 arcsec | up to 60 arcsec | 55 Cnc: leaves out its companion star 85 arcsec away (28 of 826 exposures). It had moved two nights by 3.1 and 1.6 m/s |
 | target name | not looked at | exposures with the name of another star are left out, also for the template | 16 Cyg B: 221 of 548 exposures left out. @CYGD@ The other 12 stars: nothing changes |
 | exposure length | header card `EXPTIME` | `ELAPTIME` where `EXPTIME` contradicts the start and end stamps | seven of 336 held-out exposures get another mid-time. HD 12051: d 3.15 -> 2.99 m/s, HD 51419 2.71 -> 2.69, others less than 0.01. Largest change of a night: 1.1 m/s |
-| pixel flat | any stored flat within 120 days, so it depended on what was in the cache | the night's own; if there is none, the nearest night (the earlier of two) | @FLAT@ |
+| pixel flat | any stored flat within 120 days, so it depended on what was in the cache | the night's own; if there is none, the nearest night (the earlier of two) | HD 9407 (tuning star), 15 nights, two shared flats against 15 own flats: velocities change by 1.9 m/s rms, at most 4.5 m/s; d 2.78 -> 2.57 m/s (13 nights), which is no significant gain. The gain is that the result can be repeated (`out/v3_flats.txt`) |
 
 ## How a target name is judged
 

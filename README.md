@@ -51,7 +51,9 @@ Known weaknesses:
 
 - The error bars are slightly too small on average, and 1.7 times too small for HD 32147 and 55 Cnc. The cause is not known.
 - The night from which a star's template is made changes the night velocities by about 2 m/s.
-- The night of the flat field changes them by 1 to 2 m/s.
+- The night of the flat field changes them by 1 to 2 m/s rms, one night by 4.5 m/s.
+- The velocities may follow the Earth's motion for some stars. The ten steady and tuning stars show no such slope, but two planet hosts do, weakly (3.0 and 2.3 sigma,
+  up to 5 m/s over a year). A slow drift seen within one season should not be trusted ([docs/v3_heldout.md](docs/v3_heldout.md)).
 
 The four tuning stars, on which the method was developed, score 2.55 +- 0.21 m/s with version 3. In the convention of version 2 (N instead of N - 1), same stars:
 3.86 with version 2, 2.48 with version 3. Version 2 was not run on the held-out stars. Everything, with the second looks: [docs/v3_heldout.md](docs/v3_heldout.md).
@@ -108,6 +110,7 @@ The CI job (`.github/workflows/ci.yml`) runs this on GitHub's free machines, usi
 
 - One set-up has been tried: Keck/HIRES since August 2004, middle detector, about 5000-6250 A.
 - Each per-star number rests on 11 to 20 nights and is uncertain by 15-25%.
+- All scored nights lie between 2004 and 2015. A step between distant epochs, or between different slits, has not been tested.
 - Another star observed under the right name, or a neighbour within 20 arcsec under a free name, would not be noticed.
 - An added signal of 10 m/s comes back at 0.98 to 1.01 of its size. That test uses the method's own model of the star, so it does not find every kind of error.
 - Very bright exposures can saturate the detector. A saturated frame is dropped by a fixed rule; a night with no good frame is lost.

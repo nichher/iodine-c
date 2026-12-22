@@ -1,0 +1,18 @@
+held-out | HD 221354: 12 nights, slope +0.044 +- 0.066 (+0.7 sigma), range 25 km/s
+held-out | HD 12051: 12 nights, slope -0.025 +- 0.041 (-0.6 sigma), range 56 km/s
+held-out | HD 51419: 12 nights, slope +0.012 +- 0.036 (+0.3 sigma), range 59 km/s
+held-out | HD 32147: 12 nights, slope +0.021 +- 0.063 (+0.3 sigma), range 52 km/s
+held-out | HD 122064: 11 nights, slope -0.036 +- 0.089 (-0.4 sigma), range 26 km/s
+held-out | HD 4628: 12 nights, slope -0.018 +- 0.028 (-0.7 sigma), range 59 km/s
+held-out | HD 143761: 20 nights, slope +0.143 +- 0.048 (+3.0 sigma), range 36 km/s
+held-out | HD 210277: 20 nights, slope +0.086 +- 0.038 (+2.3 sigma), range 59 km/s
+held-out | HD 186427: 9 nights, slope -0.127 +- 0.138 (-0.9 sigma), range 21 km/s
+tuning | HD 185144: 17 nights, slope +0.049 +- 0.207 (+0.2 sigma), range 9 km/s
+tuning | HD 10700: 21 nights, slope -0.024 +- 0.026 (-0.9 sigma), range 54 km/s
+tuning | HD 9407: 13 nights, slope +0.048 +- 0.045 (+1.1 sigma), range 32 km/s
+tuning | HD 75732: 26 nights, slope +0.010 +- 0.036 (+0.3 sigma), range 57 km/s
+pooled | held-out, six steady stars: 71 nights, slope -0.002 +- 0.018 (-0.1 sigma)
+pooled | held-out, planet hosts: 49 nights, slope +0.098 +- 0.029 (+3.4 sigma)
+pooled | tuning, four stars: 77 nights, slope +0.001 +- 0.019 (+0.1 sigma)
+pooled | all thirteen: 197 nights, slope +0.021 +- 0.012 (+1.7 sigma)
+nights from 2004.8 to 2016.0

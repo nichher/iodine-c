@@ -41,6 +41,10 @@ class Numbers(unittest.TestCase):
         w = [float(r['change_with_corrected_time_ms']) for r in csv.DictReader(open(os.path.join(common.ROOT, 'out', 'v3_heldout_nights.csv'))) if r['group'] == 'held-out']; self.has(f'Largest change of a night: {max(map(abs, w)):.1f} m/s', 'docs/defaults.md')
         i = [float(x) for x in re.findall(r'injm10: slope (\S+)', self.preset)]; self.assertEqual(len(i), 6); self.has(f'{min(i):.3f} to {max(i):.3f}', 'docs/v3_heldout.md')
 
+    def test_barycentric_slope(self):
+        o = subprocess.run([sys.executable, '-I', os.path.join(common.ROOT, 'scripts', 'v3', 'barycentric_slope.py')], capture_output=True, text=True, check=True).stdout; self.assertEqual(o, read('out', 'v3_barycentric_slope.txt'))
+        for k, row in (('six steady stars', 'six steady held-out stars'), ('tuning, four stars', 'four tuning stars'), ('HD 143761', 'HD 143761 (rho CrB)'), ('HD 210277', 'HD 210277'), ('HD 186427', '16 Cyg B, clean nights'), ('all thirteen', 'all thirteen')): m = re.search(re.escape(k) + r': (\d+) nights, slope (\S+ \+- \S+)', o); self.has(f'| {row} | {m[1]} | {m[2]} |', 'docs/v3_heldout.md')
+
     def test_selection(self):
         s = read('out', 'v3_selection.txt'); a, b = map(int, re.search(r'all: (\d+) exposures -> (\d+)', s).groups()); self.has(f'tested on {a} exposures of the 13 stars', 'docs/defaults.md'); self.has(f'{b} kept, {a - b} left out', 'docs/defaults.md'); self.assertNotIn('DIFFERENT', s); self.assertNotIn('DIFFERENT', read('out', 'v3_frozen_check.txt'))
 

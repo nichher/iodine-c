@@ -1,0 +1,6 @@
+HD 9407, 15 nights, same exposures and template; frozen: flats of 20091231 and 20100925 for all nights; ours: every night its own flat (default). HD 9407 is a tuning star.
+nights: frozen 15, ours 15, same exposures 15
+rv_ms    largest difference 4.516000 m/s, rms 1.856862
+err_ms   largest difference 0.141000 m/s, rms 0.098323
+bjd_tdb  largest difference 0.000000 d, rms 0.000000
+frozen flats d 2.78, own flats d 2.57 (13 nights); change rms 1.92, max 4.52; own flat nights 15 of 15

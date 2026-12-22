@@ -10,5 +10,6 @@
 - **Pixel flats:** every night uses its own quartz frames; a night without them uses those of the nearest night. The frozen rules shared a flat between nights
   up to 120 days apart, and which one depended on what the cache held. This matters: HD 9407, 15 nights, same frames, flats of other nights inside that limit:
   velocities change by 1.35 m/s rms, at most 2.62 m/s (`scripts/v3/against_frozen.py`). One star only. The flat used is named in `nights/*.done`.
+  Own flats against two shared ones, same star: 1.9 m/s rms, at most 4.5 m/s, and no significant change of the score (`out/v3_flats.txt`).
 - **Other detector layouts,** gain settings and binnings are refused with a message.
 - **The number of jobs does not change the numbers:** flats are chosen first, by a fixed rule.

@@ -27,6 +27,8 @@ Changed after that test, now the default (`docs/defaults.md`; `--science frozen`
 Known problems
 - The night of the template changes night velocities by about 2 m/s, the night of the flat field by 1 to 2 m/s.
 - The errors are slightly too small on average, and 1.7 times too small for 55 Cnc and HD 32147; the cause is not known.
+- Two of three planet hosts show a weak slope against the barycentric velocity (+0.143 +- 0.048 and +0.086 +- 0.038 m/s per km/s); the ten steady and tuning stars do not.
+  A slow drift within one season should not be trusted.
 - The exposure-meter time could not be confirmed with velocities (`docs/midpoint.md`).
 
 ## 2.0.0 (2026-12-22)
