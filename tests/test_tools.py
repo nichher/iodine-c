@@ -133,6 +133,33 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(rc, 0, e); P = json.load(open(os.path.join(d, 'HD9407', 'plan.json'))); self.assertEqual((min(P['nights']), max(P['nights'])), ('20100101', '20101201')); self.assertEqual(len(P['nights']), 4); self.assertEqual(P['rejected'], {'binning 1,1': 1}); self.assertIn('20100601', P['template_nights'])
 
 
+class Batch(unittest.TestCase):
+    """Jobs, quiet output and restart, with an invented archive (no network)."""
+
+    def test_jobs_fit_the_memory(self):
+        from iodc import jobs
+        self.assertEqual([jobs.allowed(8, m) for m in (.1, 1.6, 2.5, 100)], [1, 2, 4, 8]); self.assertEqual(jobs.allowed(1), 1)
+
+    def test_full_disk_is_not_blamed_on_the_frame(self):
+        from iodc import nights
+        old = nights._frame
+        def bad(e):
+            def f(*a): raise e
+            return f
+        try:
+            nights._frame = bad(OSError('Header missing END card')); self.assertIn('END', nights.attempt()); nights._frame = bad(OSError(28, 'No space left on device'))
+            with self.assertRaises(OSError): nights.attempt()
+        finally: nights._frame = old
+
+    def test_quiet_prints_no_names(self):
+        import subprocess, sys
+        from iodc.stages import read_csv
+        with tempfile.TemporaryDirectory() as d:
+            l = os.path.join(d, 'l.txt'); open(l, 'w').write('SECRET STAR 1, 10, 20, 0, 0, 5, 3\nSECRET STAR 2, bad\n'); o = os.path.join(d, 'o'); c = [sys.executable, '-c', f"import sys; sys.path.insert(0, {common.ROOT!r}); from iodc import archive, cli\ndef no(*a, **k): raise KeyError('SECRET STAR 1')\narchive.tap = no; sys.exit(cli.main(sys.argv[1:]))"]
+            for a, rc in ((['batch', l, '--out', o, '--quiet'], 1), (['run', 'SECRET', 'STAR', '--quiet', '--out', o], 2)): r = subprocess.run(c + a, capture_output=True, text=True); self.assertEqual(r.returncode, rc, r); self.assertNotIn('SECRET', r.stdout + r.stderr)
+            open(l, 'w').write('SECRET STAR 1, 10, 20, 0, 0, 5, 3\n'); r = subprocess.run(c + ['batch', l, '--out', o, '--cache', d, '--quiet'], capture_output=True, text=True); self.assertNotIn('SECRET', r.stdout + r.stderr); self.assertIn('star 1 of 1\n  FAILED (KeyError)', r.stdout); self.assertIn('SECRET', open(os.path.join(o, 'run.log')).read()); self.assertIn('batch.csv', os.listdir(o)); self.assertEqual(read_csv(os.path.join(o, 'batch.csv'))['outcome'], ['failed'])
+
+
 class Chain(unittest.TestCase):
     """The restartable chain gives the version 2 numbers, also after an interruption, and the example star's planet comes back."""
 

@@ -7,7 +7,7 @@
   night.csv, activity.csv, chunks.npz, report.html     the results (format: docs/schema.md)"""
 import csv, glob, hashlib, json, os, shutil, time
 import numpy as np
-from . import archive, data, hires, nights, newtemplate
+from . import archive, data, hires, jobs, nights, newtemplate
 
 SCHEMA = '3.0'
 FRAME_MB, FLAT_FRAMES, SEC_FRAME, SEC_FIT = 17.7, 10, 4.5, 2.3      # raw file size; seconds per exposure besides download; CPU seconds per night and fitting pass
@@ -30,9 +30,12 @@ class Star:
         with open(self.path('log.txt'), 'a') as f: f.write(time.strftime('%FT%TZ ', time.gmtime()) + m + '\n')
 
 
+def atlas_file(cache): return os.path.join(cache, 'keck_i2_930317R0.003.npz')
+
+
 def atlas(cache):
     """The iodine reference spectrum of the Keck cell; fetched once from the NSO archive and converted."""
-    f = os.path.join(cache, 'keck_i2_930317R0.003.npz')
+    f = atlas_file(cache)
     if not os.path.exists(f):
         from . import atlas as A
         A.fetch(f, archive)
@@ -56,25 +59,30 @@ def plan(S):
     return json.load(open(f))
 
 
-def estimate(S, P, cores=1, mbps=2.5, niter=2):
+def estimate(S, P, cores=1, mbps=2.5, niter=2, njobs=1):
     """Rough time and disk for what is still to do."""
     todo = [d for d in P['nights'] if not os.path.exists(S.path('nights', d + '.done'))]; n = sum(len(P['nights'][d]) for d in todo); fl = 0; last = -10 ** 9
     for d in sorted(todo):
         if nights._day(d) - last > nights.FLAT_DAYS: fl += FLAT_FRAMES; last = nights._day(d)
     t = 0 if os.path.exists(S.path('template.npz')) else 15; mb = FRAME_MB * (n + fl + t); dl = mb / mbps; ex = (n + t) * SEC_FRAME; fit = len(P['nights']) * SEC_FIT * (niter + 1) / max(cores, 1)
-    return dict(nights=len(P['nights']), nights_to_fetch=len(todo), frames=n + fl + t, download_mb=mb, disk_mb=60 + 2.0 * len(P['nights']) + 1.3 * len(P['nights']) * niter + 40, seconds=dl + ex + fit, download_s=dl, extract_s=ex, fit_s=fit)
+    return dict(nights=len(P['nights']), nights_to_fetch=len(todo), frames=n + fl + t, download_mb=mb, jobs=njobs, disk_mb=60 + 2.0 * len(P['nights']) + 1.3 * len(P['nights']) * niter + 40, seconds=(dl + ex if njobs == 1 else max(dl, (dl + ex) / njobs)) + fit, download_s=dl, extract_s=ex, fit_s=fit)
 
 
 # ---------------------------------------------------------------- extract
-def extract(S, P, keep_raw=False, min_free_gb=1.0, activity=True):
-    A = atlas(S.cache); work = os.path.join(S.cache, 'work'); bad = {}
-    for i, (d, rows) in enumerate(sorted(P['nights'].items())):
-        if os.path.exists(S.path('nights', d + '.done')): continue
+def extract(S, P, keep_raw=False, min_free_gb=1.0, activity=True, njobs=1):
+    """All nights of the plan that are not done yet. The flats come first, in the order of the dates, so the choice of the flat (and with it every
+    number) does not depend on the number of jobs. Raw frames are deleted as soon as they are extracted."""
+    atlas(S.cache); work = os.path.join(S.cache, 'work'); out = S.path('nights'); flat = {}
+    todo = [(d, sorted(rows, key=lambda r: r['koaid'])) for d, rows in sorted(P['nights'].items()) if not nights.is_done(out, d)]
+    def room(d):
         if shutil.disk_usage(S.dir).free < min_free_gb * 1e9: raise RuntimeError(f'less than {min_free_gb} GB free on the disk: stopped before {d}. Free some space and run the same command again.')
-        try: S.log(f'night {i + 1} of {len(P["nights"])}: {d}, {len(rows)} exposures'); nights.process(S.info, d, rows, S.path('nights'), work, S.cache, A, S.log, activity, keep_raw)
-        except hires.FrameError as e: bad[d] = str(e); S.log(f'{d}: night left out: {e}'); os.makedirs(S.path('nights'), exist_ok=True); json.dump(dict(files=[], failed={'night': str(e)}, frames=[r['koaid'] for r in rows]), open(S.path('nights', d + '.done'), 'w'))
-    if not keep_raw: nights.clean(work)
-    return bad
+    for d, rows in todo:
+        room(d)
+        try: flat[d] = nights.pixel_flat(d, rows[0], work, S.cache, S.log)
+        except hires.FrameError as e: S.log(f'{d}: night left out: {e}'); nights.give_up(out, d, rows, str(e))
+    todo = [x for x in todo if x[0] in flat]; X = jobs.frames(((r, nights.flat_file(work, flat[d]), work, S.info, atlas_file(S.cache), None, activity, keep_raw) for d, rows in todo for r in rows), njobs)
+    for i, (d, rows) in enumerate(todo): room(d); S.log(f'night {i + 1} of {len(todo)}: {d}, {len(rows)} exposures'); nights.finish(S.info, d, rows, [next(X) for _ in rows], out, flat[d], S.log)
+    if not keep_raw: nights.clean(work, S.info)
 
 
 def observations(S, per_exposure=False, midpoint='flux'):
@@ -91,11 +99,11 @@ def hot_candidates(listing, frame, hours=2.0, n=6):
     return sorted(C, key=lambda r: abs(ut(r) - ut(frame)))[:n]
 
 
-def make_template(S, P, date=None, keep_raw=False, file=None):
+def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1):
     """Tries the template nights, narrow slits first, then by light collected, until one works with a sharp instrument profile. file: use this template.npz."""
     if file: newtemplate.load(file); shutil.copy(file, S.path('template.npz'))
     if os.path.exists(S.path('template.npz')): return newtemplate.load(S.path('template.npz'))
-    A = atlas(S.cache); work = os.path.join(S.cache, 'work'); T = P['template_nights']; slit = lambda d: {'B1': 0, 'B2': 0, 'B3': 0, 'B4': 1, 'B5': 1}.get(T[d][0]['deckname'], 1 if T[d][0]['deckname'][:1] == 'C' else 2)      # narrow slits first: a sharper spectrum
+    A = atlas(S.cache); af = atlas_file(S.cache); work = os.path.join(S.cache, 'work'); T = P['template_nights']; slit = lambda d: {'B1': 0, 'B2': 0, 'B3': 0, 'B4': 1, 'B5': 1}.get(T[d][0]['deckname'], 1 if T[d][0]['deckname'][:1] == 'C' else 2)      # narrow slits first: a sharper spectrum
     order = [date] if date else sorted(T, key=lambda d: (slit(d), -sum(archive.num(r['sig2nois'], 0) ** 2 for r in T[d][:8])))
     order = order if date else [d for d in order if sum(archive.num(r['sig2nois'], 0) ** 2 for r in T[d][:8]) > 900] or order      # skip nights with next to no light (S/N 30)
     if not order: raise RuntimeError(f"{S.info['name']}: KOA has no public exposure without iodine in this set-up, so no template can be made. Give one with --template.")
@@ -105,17 +113,14 @@ def make_template(S, P, date=None, keep_raw=False, file=None):
             if d not in T: raise hires.FrameError('no exposure without iodine on this date')
             rows = T[d][:5]; hot = hot_candidates(archive.night(d, S.cache), rows[len(rows) // 2])
             if not hot: raise hires.FrameError('no hot star was observed through iodine near the template exposures')
-            S.log(f'template: {d}, {len(rows)} exposures without iodine, {len(hot)} of hot stars'); pf = nights.pixel_flat(d, rows[0], work, S.cache, S.log)[0]; H = []; F = []
-            for r in hot:
-                try: x = nights._frame(r, pf, work, S.info, A, None, False, keep_raw)
-                except hires.FrameError as e: S.log(f"{r['koaid']}: {e}"); continue
+            S.log(f'template: {d}, {len(rows)} exposures without iodine, {len(hot)} of hot stars'); pf = nights.flat_file(work, nights.pixel_flat(d, rows[0], work, S.cache, S.log)); H = []; F = []
+            for r, x in zip(hot, jobs.frames([(r, pf, work, S.info, af, None, False, keep_raw) for r in hot], njobs)):
+                if isinstance(x, str): S.log(f"{r['koaid']}: {x}"); continue
                 S.log(f"{r['koaid']} {r['targname']}: iodine correlation {x['corr']:.2f}, S/N {x['snr']:.0f}")
                 if x['corr'] > 0.8 and x['snr'] > 80 and x['saturated'] < 0.02: H.append(x)
             if not H: raise hires.FrameError('the hot-star exposures are not usable')
-            for r in rows:
-                like = min(H, key=lambda h: abs(float(h['koaid'][12:]) - float(r['koaid'][12:])))
-                try: F.append(nights._frame(r, pf, work, S.info, None, like, False, keep_raw))
-                except hires.FrameError as e: S.log(f"{r['koaid']}: {e}")
+            near = lambda r: {k: v for k, v in min(H, key=lambda h: abs(float(h['koaid'][12:]) - float(r['koaid'][12:]))).items() if k in ('trace', 'wave', 'shift_px', 'coef')}
+            for r, x in zip(rows, jobs.frames([(r, pf, work, S.info, None, near(r), False, keep_raw) for r in rows], njobs)): S.log(f"{r['koaid']}: {x}") if isinstance(x, str) else F.append(x)
             F = [f for f in F if f['saturated'] < 0.05]
             if not F: raise hires.FrameError('no usable exposure without iodine')
             add = lambda G: data.Obs.from_arrays(np.sum([g['flux'].astype(float) for g in G], 0), np.sqrt(np.sum([g['err'].astype(float) ** 2 for g in G], 0)), np.mean([g['wave'] for g in G], 0), np.mean([g['jd'] for g in G]), np.mean([g['bvc'] for g in G]))

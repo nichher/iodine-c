@@ -1,10 +1,11 @@
 """Public Keck/HIRES data: find a star's frames in the Keck Observatory Archive (KOA) and fetch them, anonymously.
 
-Politeness: one request at a time, a pause between requests, listings cached on disk, a plain client name, back-off on errors."""
-import csv, io, json, os, time, urllib.error, urllib.parse, urllib.request
+Politeness: one request at a time (also with many jobs), a pause between requests, listings cached on disk, a plain client name, back-off on errors."""
+import contextlib, csv, io, json, os, time, urllib.error, urllib.parse, urllib.request
 
-TAP = 'https://koa.ipac.caltech.edu/TAP'
-GET = 'https://koa.ipac.caltech.edu/cgi-bin/getKOA/nph-getKOA?return_mode=json&filehand='
+KOA = 'https://koa.ipac.caltech.edu/'
+TAP = KOA + 'TAP'
+GET = KOA + 'cgi-bin/getKOA/nph-getKOA?return_mode=json&filehand='
 SIMBAD = 'https://simbad.cds.unistra.fr/simbad/sim-tap/sync'
 MAST = 'https://mast.stsci.edu/api/v0/invoke'
 GAIA = 'https://gea.esac.esa.int/tap-server/tap/sync'
@@ -18,7 +19,21 @@ class ArchiveError(RuntimeError):
     pass
 
 
+@contextlib.contextmanager
+def _queue(url):
+    """One request at a time to KOA from this machine and user, however many jobs or programs are running."""
+    if not url.startswith(KOA): yield; return
+    import fcntl, tempfile
+    f = os.open(os.path.join(tempfile.gettempdir(), f'iodine-c-koa-{os.getuid()}.lock'), os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try: fcntl.flock(f, fcntl.LOCK_EX); yield
+    finally: os.close(f)
+
+
 def _get(url, data=None, timeout=120, tries=4, wait=5, opener=None):
+    with _queue(url): return _fetch(url, data, timeout, tries, wait, opener)
+
+
+def _fetch(url, data, timeout, tries, wait, opener):
     for k in range(tries):
         try:
             time.sleep(PAUSE); r = (opener or urllib.request.build_opener()).open(urllib.request.Request(url, data=data, headers=AGENT), timeout=timeout); return r.read()
@@ -154,4 +169,5 @@ def download(row, folder):
     if os.path.exists(path): return path
     os.makedirs(folder, exist_ok=True); d = _get(GET + urllib.parse.quote(row['filehand']), timeout=300)
     if d[:6] != b'SIMPLE': raise ArchiveError(f"{row['koaid']}: KOA did not return a FITS file: {d[:150].decode('ascii', 'replace')}")
-    open(path + '.part', 'wb').write(d); os.replace(path + '.part', path); return path
+    with open(path + '.part', 'wb') as f: f.write(d)
+    os.replace(path + '.part', path); return path

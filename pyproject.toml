@@ -31,4 +31,4 @@ packages = ["iodc", "hires2"]
 include-package-data = false
 
 [tool.setuptools.package-data]
-iodc = ["*.json", "ref/*", "*.so"]
+iodc = ["*.json", "ref/*"]

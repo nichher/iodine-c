@@ -18,32 +18,48 @@ def _day(d):
     return datetime.date(int(d[:4]), int(d[4:6]), int(d[6:8])).toordinal()
 
 
+def _raw(work, star): return os.path.join(work, 'raw', archive.key(star['name']))
+
+
+def flat_file(work, date): return os.path.join(work, 'flats', f'flat_{date}.npy')
+
+
 def pixel_flat(date, frame, work, cache, log, max_days=FLAT_DAYS, n=10):
-    """The pixel-to-pixel response: from a stored flat close in time, else from up to n quartz frames of the night."""
+    """Date of the stored pixel-to-pixel response to use for a night: one close in time, else made from up to n quartz frames of the night."""
     from hires2 import extract2 as E
-    d = os.path.join(work, 'flats'); os.makedirs(d, exist_ok=True); have = sorted((abs(_day(f[5:13]) - _day(date)), f) for f in os.listdir(d) if f.startswith('flat_') and f.endswith('.npy'))
-    def use(f): return np.load(os.path.join(d, f)).astype(float), f[5:13]
-    if have and have[0][0] <= max_days: return use(have[0][1])
-    rows = archive.flats(archive.night(date, cache), frame, n)
-    if len(rows) < 3:
-        if have and have[0][0] <= 2 * 365: log(f'{date}: no matching flats; using the flat of {have[0][1][5:13]}'); return use(have[0][1])
-        raise hires.FrameError(f'only {len(rows)} matching flat frames this night and no other flat within two years')
-    imgs = []
-    for r in rows:
-        p = archive.download(r, os.path.join(work, 'raw')); imgs.append(hires.read(p)[0].astype(np.float32)); os.remove(p)
-    pf, _ = E.pixel_flat([np.sum(imgs, 0, dtype=float)]); np.save(os.path.join(d, 'tmp.npy'), pf.astype(np.float32)); os.replace(os.path.join(d, 'tmp.npy'), os.path.join(d, f'flat_{date}.npy'))
-    log(f'{date}: pixel flat from {len(rows)} quartz frames, pixel scatter {np.std(pf[pf != 1]):.4f}'); return pf, date
+    import fcntl
+    d = os.path.join(work, 'flats'); os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, '.lock'), 'w') as lock:      # two programs must not make the same flat
+        fcntl.flock(lock, fcntl.LOCK_EX); have = sorted((abs(_day(f[5:13]) - _day(date)), f[5:13]) for f in os.listdir(d) if f.startswith('flat_') and f.endswith('.npy'))
+        if have and have[0][0] <= max_days: return have[0][1]
+        rows = archive.flats(archive.night(date, cache), frame, n)
+        if len(rows) < 3:
+            if have and have[0][0] <= 2 * 365: log(f'{date}: no matching flats; using the flat of {have[0][1]}'); return have[0][1]
+            raise hires.FrameError(f'only {len(rows)} matching flat frames this night and no other flat within two years')
+        imgs = 0
+        for r in rows: p = archive.download(r, os.path.join(work, 'raw', 'flats')); imgs = imgs + hires.read(p)[0].astype(np.float32).astype(float); os.remove(p)
+        pf, _ = E.pixel_flat([imgs]); np.save(os.path.join(d, 'tmp.npy'), pf.astype(np.float32)); os.replace(os.path.join(d, 'tmp.npy'), flat_file(work, date))
+        log(f'{date}: pixel flat from {len(rows)} quartz frames, pixel scatter {np.std(pf[pf != 1]):.4f}'); return date
 
 
 def _frame(row, pf, work, star, atlas, like, activity, keep_raw):
     from astropy.io import fits
-    p = archive.download(row, os.path.join(work, 'raw'))
+    p = archive.download(row, _raw(work, star))
     try:
         h = fits.getheader(p, 0); hires.check(h); jd, bvc, _ = hires.times(h, star, False, row['koaid']); jdf, _, how = hires.times(h, star, True); sha = hashlib.sha256(open(p, 'rb').read()).hexdigest(); x = hires.extract(p, pf, atlas, like, activity)
     finally:
         if not keep_raw: os.remove(p)
     x.update(koaid=row['koaid'], jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=float(h.get('EXPTIME', 0)), airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
              progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, **hires.sky(jd, star)); return x
+
+
+def attempt(*a):
+    """_frame, with the reason instead of the result for a frame that cannot be used."""
+    try: return _frame(*a)
+    except hires.FrameError as e: return str(e)[:200]
+    except OSError as e:
+        if e.errno: raise      # the computer's fault (full disk, no rights), not the frame's: stop, and try this frame again next time
+        return str(e)[:200]
 
 
 QUALITY = ('koaid', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'lost_orders', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
@@ -63,14 +79,20 @@ def write(path, G, star, flat_date):
     np.savez_compressed(path + '.tmp.npz', **z); os.replace(path + '.tmp.npz', path); return path
 
 
-def process(star, date, rows, out, work, cache, atlas, log=print, activity=True, keep_raw=False, max_frames=None):
-    """All iodine exposures of one night. Returns the list of files written. Exposures that fail are recorded, never silently dropped."""
-    done = os.path.join(out, f'{date}.done')
-    if os.path.exists(done): return [os.path.join(out, f) for f in json.load(open(done))['files']]
-    os.makedirs(out, exist_ok=True); rows = sorted(rows, key=lambda r: r['koaid']); rows = rows[:max_frames] if max_frames else rows; pf, fd = pixel_flat(date, rows[0], work, cache, log); F = []; failed = {}
-    for r in rows:
-        try: x = _frame(r, pf, work, star, atlas, None, activity, keep_raw)
-        except (hires.FrameError, OSError) as e: failed[r['koaid']] = str(e)[:200]; log(f"{r['koaid']}: left out: {e}"); continue
+def is_done(out, date): return os.path.exists(os.path.join(out, f'{date}.done'))
+
+
+def give_up(out, date, rows, why):
+    """Record a night that cannot be used at all."""
+    os.makedirs(out, exist_ok=True); json.dump(dict(files=[], failed={'night': why}, frames=[r['koaid'] for r in rows]), open(os.path.join(out, f'{date}.done'), 'w'))
+
+
+def finish(star, date, rows, X, out, fd, log=print):
+    """Flags, groups and stores the frames X of one night (results of attempt(), in the order of rows). Exposures that fail are recorded,
+    never silently dropped. The night counts as done only when its files are complete."""
+    os.makedirs(out, exist_ok=True); done = os.path.join(out, f'{date}.done'); F = []; failed = {}
+    for r, x in zip(rows, X):
+        if isinstance(x, str): failed[r['koaid']] = x; log(f"{r['koaid']}: left out: {x}"); continue
         x['flags'] = flags.frame(x, star); F.append(x)
         if flags.fatal(x['flags']): failed[r['koaid']] = flags.explain(flags.fatal(x['flags'])); log(f"{r['koaid']}: left out: {failed[r['koaid']]}")
     groups = []
@@ -99,4 +121,6 @@ def load(path, per_exposure=False, midpoint='flux'):
     return [obs(F.sum(0), np.sqrt((S ** 2).sum(0)), np.average(W, axis=0, weights=[Q[k]['light'] for k in ids]), range(len(F)), '')]
 
 
-def clean(work): shutil.rmtree(os.path.join(work, 'raw'), ignore_errors=True)
+def clean(work, star):
+    """Raw frames left by an interrupted run."""
+    shutil.rmtree(_raw(work, star), ignore_errors=True)

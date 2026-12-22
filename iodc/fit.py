@@ -11,7 +11,9 @@ KEEP = LIGHT + ('model', 'flux', 'sw', 'status')
 def _keep(path, fn):
     if path and os.path.exists(path): return pickle.load(open(path, 'rb'))
     r = fn()
-    if path: pickle.dump(r, open(path + '.tmp', 'wb'), protocol=4); os.replace(path + '.tmp', path)
+    if path:
+        with open(path + '.tmp', 'wb') as f: pickle.dump(r, f, protocol=4)
+        os.replace(path + '.tmp', path)
     return r
 
 
