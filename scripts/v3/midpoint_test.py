@@ -5,19 +5,17 @@ Usage: midpoint_test.py OUTDIR CACHE HEADERS.json STAR [STAR ...]   (folders mad
 import json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from iodc import fit, hires, stages
+from iodc import fit, hires, rules, stages; rules.use('next')
 H = json.load(open(sys.argv[3])); rows = []
 for name in sys.argv[4:]:
     S = stages.Star(name, sys.argv[1], sys.argv[2], quiet=True); O, R, tem, T, prof = stages.do_fit(S, per_exposure=True); Q = [next(q for q in o.frames if q['koaid'] == o.ids[0]) for o in O]
-    def rv(jd):
-        for o, j in zip(O, jd): o.jd = j
-        v = fit.velocities(R, O, tem, S.info); return v['rv'] + v['rv_absolute'], v['err'], v['ok']
-    jd = np.array([q['jd'] for q in Q]); y, e, ok = rv(jd)
+    jd = np.array([q['jd'] for q in Q]); v0 = fit.velocities(R, O, tem, S.info); e, ok = v0['err'], v0['ok']; fitted = np.where(ok, np.nansum(v0['W'] * (v0['V'] - np.nan_to_num(v0['off'])), 1) / v0['W'].sum(1), 0) + v0['dv']      # velocity against the template: does not depend on the time
+    y = fit._bary(jd, fitted, tem.voff, S.info)[0]; acc = (fit._bary(jd + 60 / 86400, fitted, tem.voff, S.info)[0] - y) / 60      # m/s per second
     for i, q in enumerate(Q):
         if not ok[i] or q['koaid'] not in H: continue
         t, m, n = H[q['koaid']]
         if not (n and n > 0) or not 0 <= m < t: continue
-        d = m + .5 - t / 2; a = (rv(jd + 60 / 86400)[0] - y)[i] / 60 if 'acc' not in q else 0; rows.append((name, q['koaid'], t, m, d * a, y[i], e[i], hires.midpoint(dict(EXPTIME=t, EXM0FWMP=m, EXM0SSUM=n))[1] == 'flux-weighted', q['snr'], ' '.join(q['flags'])))
+        d = m + .5 - t / 2; a = acc[i]; rows.append((name, q['koaid'], t, m, d * a, y[i], e[i], hires.midpoint(dict(EXPTIME=t, EXM0FWMP=m, EXM0SSUM=n))[1] == 'flux-weighted', q['snr'], ' '.join(q['flags'])))
 def solve(k, tell=True):
     A = [rows[i] for i in k]; g = np.array([r[0] + r[1][3:11] for r in A]); x, y, w = (np.array([r[j] for r in A], float) for j in (4, 5, 6)); w = 1 / w ** 2; use = np.array([np.sum(g == a) > 1 for a in g])
     if use.sum() < 3: return np.nan, np.nan, 0, 0

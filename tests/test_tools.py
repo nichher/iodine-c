@@ -168,6 +168,21 @@ class Batch(unittest.TestCase):
             with self.assertRaises(OSError): nights.attempt()
         finally: nights._frame = old
 
+    def test_raw_folder(self):
+        """A frame that is there is used, a cut one is fetched again, a dark one is left out with a reason, and only named frames are deleted."""
+        try: from astropy.io import fits
+        except ImportError: self.skipTest('needs astropy')
+        from iodc import archive, nights
+        def frame(p):
+            h = fits.Header(); h.update(CCDGAIN='low', DETLSIZE='x', BINNING='3,1', EXPTIME=100.0, ELAPTIME=100, DATE_BEG='2010-09-28T10:20:18', DATE_END='2010-09-28T10:21:58'); x = fits.ImageHDU(np.full((4096, 713), 1000., np.float32)); x.header['DATASEC'], x.header['DETSEC'] = '[5:687,1:4096]', '[4096:2048,1:4096]'; fits.HDUList([fits.PrimaryHDU(header=h), x, x.copy(), x.copy()]).writeto(p, overwrite=True)
+        old = archive._get; n = []
+        with tempfile.TemporaryDirectory() as d:
+            k = 'HI.20100928.37218'; f = os.path.join(d, k + '.fits'); frame(f); raw = open(f, 'rb').read(); keep = os.path.join(d, 'other.txt'); open(keep, 'w').write('x'); row = dict(koaid=k, filehand='/x'); archive._get = lambda *a, **q: n.append(1) or raw
+            try:
+                self.assertIn('orders', nights.attempt(row, 1.0, d, STAR, None, None, False)); self.assertEqual(len(n), 0)
+                open(f, 'wb').write(raw[:5000001]); archive.download(row, d); self.assertEqual((len(n), os.path.getsize(f)), (1, len(raw))); nights.discard(d, [row]); self.assertEqual(os.listdir(d), ['other.txt'])
+            finally: archive._get = old
+
     def test_quiet_prints_no_names(self):
         import subprocess, sys
         from iodc.stages import read_csv

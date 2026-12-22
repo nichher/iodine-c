@@ -7,8 +7,28 @@ Python wrapper. It starts from the raw frames in the public Keck archive and end
 
 The observation model follows [pyodine](https://gitlab.com/Heeren/pyodine) (Heeren et al. 2023). See `NOTICE` and "Credit" below.
 
-**Status: research code, version 2.** It is tested on four bright stars against published velocities. It is about 40 times faster than
+**Status: research code, version 3 (draft).** It is tested on bright stars against published velocities. It is about 40 times faster than
 pyodine on one CPU core. It has not been shown to match the Keck team's own pipeline, and it has been tried on one instrument set-up only.
+
+## Quick start
+
+    pip install .
+    iodine-c example                      # an invented star, no network, about a minute
+    iodine-c run "HD 9407" --nights 20    # from the archive to a report
+
+`run` needs no account, no PypeIt and no arc lamps. It writes **barycentric** velocities (the motion of the Earth is removed), activity
+indicators, a period search with warnings, and one HTML page. Interrupted? Give the same command again.
+All commands and limits: [docs/usage.md](docs/usage.md). Files: [docs/schema.md](docs/schema.md).
+
+## What changed in version 3
+
+- One command from the name of a star to the report; many stars with `iodine-c batch`.
+- Own reader for the raw frames; wavelengths from the iodine lines ([docs/design.md](docs/design.md)).
+- Own star templates from public exposures.
+- Activity indicators ([docs/activity.md](docs/activity.md)), exposure-meter times ([docs/midpoint.md](docs/midpoint.md)), one velocity per exposure.
+- New error bars, tested against published velocities.
+
+*Accuracy of version 3: to be added from the test on stars never used in development. The numbers below are those of version 2.*
 
 ## What changed in version 2
 
@@ -17,7 +37,7 @@ pixel roughly every 95 pixels along the spectrum, and the v1 extraction let the 
 rhythm. That ripple was four to five times larger than the photon noise, and it limited every v1 result. Version 2 replaces the
 extraction (`hires2/extract2.py`). Details are in `CHANGELOG.md` and `docs/v2_log.md`.
 
-## Accuracy
+## Accuracy (version 2)
 
 The test: our velocity of a night minus the published velocity of the same exposures (Teklu et al. 2025, A&A 702, A68), scatter over
 nights, in m/s. Smaller is better. The published values are used for scoring only.
@@ -104,22 +124,22 @@ The CI job (`.github/workflows/ci.yml`) runs this on GitHub's free machines, usi
   orbit covers only 8 km/s, more iterations made the tuning nights worse.
 - Very bright exposures can saturate the detector. A saturated frame is dropped by a fixed rule; a night with no good frame is lost.
 - Cosmic-ray hits smaller than about 8% of the local brightness are not caught by the extraction; the fit rejects most of them later.
-- The wavelength scale and exposure mid-times still come from the v1 calibration (PypeIt).
+- Version 2 took its wavelength scale and mid-times from PypeIt; version 3 does not need it.
+- Which night's pixel flat is used can change a velocity by 1 to 2 m/s ([docs/design.md](docs/design.md)).
 - The iodine reference spectrum is a 1993 scan of the Keck cell.
 - One set-up has been tried: HIRES, middle detector, about 5000-6250 A.
 - The line-spread function has 11 free parts and several equally good solutions; a single start does not always find the best one.
 
-## Install
+## Build for development
 
     make                    # gcc (or clang) with OpenMP; builds the CPU kernel, the CUDA source compiled for the CPU, and the v1 library
     make check-sync         # CPU and GPU path against the reference
     make test               # unit tests; those that need real spectra or pyodine are skipped
     make cuda               # optional: needs nvcc; then  make check-sync BACKENDS=cpu,emu,cuda
 
-Python 3.10 or later with numpy and scipy. Real data also needs astropy, h5py, barycorrpy and, for the calibration, PypeIt.
-`-march=native` is used: build on the machine that runs the code.
+Python 3.10 or later. `-march=native` is used: build on the machine that runs the code, or set `IODC_PORTABLE=1`.
 
-## Quick start
+## From Python
 
     from iodc import data, pipeline, template, combine
     atlas = data.load_atlas('atlas.h5')              # iodine reference: wavelength_air, flux_normalized

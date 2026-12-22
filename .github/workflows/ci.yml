@@ -20,3 +20,24 @@ jobs:
         run: make check-sync PY=python
       - name: Tests (those that need real spectra or pyodine are skipped)
         run: python -I tests/run.py
+
+  # installs the package as a user would, runs the offline example and the tests, on two kinds of processor and the oldest and newest Python
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        python: ['3.10', '3.14']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install .
+      - name: Offline example, outside the source folder
+        run: cd "$RUNNER_TEMP" && iodine-c example --out ex && test -s ex/EXAMPLESTAR/report.html
+      - run: make all
+      - run: make check-sync PY=python
+      - run: python -I tests/run.py

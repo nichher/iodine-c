@@ -1,0 +1,57 @@
+# Using iodine-c
+
+## Install
+
+    pip install .                 # needs gcc or clang; Python 3.10 or later, Linux or macOS, x86-64 or ARM
+    iodine-c example              # an invented star, no network, about a minute
+
+The example writes `iodine-c-example/EXAMPLESTAR/report.html`. It puts in a planet of 14.65 days and 60 m/s and prints what came back.
+`IODC_PORTABLE=1 pip wheel .` builds a wheel for other machines of the same kind.
+
+## One star
+
+    iodine-c run "HD 9407" --dry-run          # what would be fetched, how long, how much disk
+    iodine-c run "HD 9407" --nights 20        # 20 nights spread over all years
+
+This finds the public exposures in the Keck Observatory Archive (no account), fetches them one at a time, extracts the spectra, makes the star's
+template, fits every night, searches for periods and writes one folder:
+
+| file | content |
+|---|---|
+| `report.html` | everything on one page; no request leaves the page |
+| `night.csv` | one **barycentric** velocity per night (the motion of the Earth is removed) |
+| `activity.csv` | signs of stellar activity on the same nights |
+| `planets.json` | periods, orbits, warnings, detection limits |
+| `profile.json` | the settings used and why; can be edited (`iodine-c profile --help`) |
+| `chunks.npz`, `result.json`, `plan.json`, `log.txt` | pieces of spectrum, provenance, nights chosen and left out |
+
+Columns: [schema.md](schema.md). Stopped or interrupted? Give the same command again: finished nights are kept.
+A raw frame is deleted when its night is stored (`--keep-raw` keeps it).
+
+Name not found? Give the star by hand: `--ra --dec --pmra --pmdec --parallax --rv` (degrees J2000, mas/yr, mas, km/s).
+
+## Many stars
+
+    iodine-c batch stars.txt --nights all --jobs 6 --out results
+
+`stars.txt` has one star per line: a name, or `name, ra, dec, pmra, pmdec, parallax, rv`. The outcome of every star is in `batch.csv`:
+`ok`, `skipped` (the archive does not hold what is needed) or `failed`. A star that fails does not stop the others.
+
+- `--jobs N` extracts N frames at the same time and uses N cores for the fit. Downloads stay one at a time for the whole machine.
+  The number is cut to what fits into the memory (`--memory GB`); one job needs about 0.35 GB.
+- `--raw DIR` uses raw frames named `<KOAID>.fits` that are there already. **They are deleted after use** unless `--keep-raw` is given.
+- `--quiet` prints counts only: no names, dates or velocities. All other output goes to `run.log`. Names are still in the folder names,
+  in `batch.csv`, in `run.log` and in the cache folder.
+
+## Which rules
+
+`--science v3.0` (default) uses the rules that were frozen before the test on stars never used in development. `--science next` adds corrections
+found later, not tested on such stars. The list is in `iodc/rules.py`.
+
+## What it cannot do
+
+- Only Keck/HIRES, CCD mosaic (since August 2004), binning 3x1, the iodine set-up of the planet searches.
+- The star needs exposures without iodine, with a hot star seen through iodine the same night. Otherwise no template can be made.
+- At least 3 nights for velocities, 8 for a period search. Lines broader than about 50 km/s are refused.
+- **A period that the data cover less than one and a half times is not usable.** The report then gives no period, amplitude or mass.
+- Absolute velocities are good to a few hundred m/s only.

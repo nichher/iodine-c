@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.0.0 (draft, not released)
+
+New
+- `iodine-c run "STAR"`: from the public Keck archive to barycentric velocities, activity indicators, a period search and one HTML report.
+  `find`, `extract`, `fit`, `combine`, `planets`, `report`, `profile`, `example` do single steps. Every step can be interrupted.
+- `iodine-c batch`: many stars. `--jobs`, `--memory`, `--raw`, `--max-raw-gb`, `--quiet`. Downloads stay one at a time.
+- Raw frames are read without PypeIt; the iodine lines give the starting wavelengths. Star templates are made from public exposures.
+- One velocity per exposure (`--per-exposure`), mid-times from the exposure meter, a profile with every setting and its reason.
+- `pip install .`; tested on Python 3.13 and 3.14 (x86-64) and, under emulation, 3.12 (ARM).
+
+Changed velocities (`--science v3.0`, the default)
+- New templates; a correction for air wavelengths; errors scaled per star (1 to 3) plus 1 m/s.
+- A masked pixel holding NaN no longer spoils its piece of spectrum (same bits as before for finite data).
+- The version 2 fit settings are still there: `--profile v2`.
+
+Found after the rules were frozen (only with `--science next`; the default raises a flag instead)
+- `EXPTIME` is wrong in some headers; version 2 is affected too. The middle of an exposure can be off by up to 250 s (about 9 m/s).
+- One nearly dark exposure made the errors of all exposures of a star ten times too large (only with `--per-exposure`; fixed there in both).
+
+Known problems
+- The night of the pixel flat changes velocities by 1.35 m/s rms on HD 9407. The default rule for choosing it depends on the cache.
+- The night of the template matters as much.
+- The errors of 55 Cnc are too small by a factor of about 1.7; the cause is not known.
+- The exposure-meter time could not be confirmed with velocities (`docs/midpoint.md`).
+
 ## 2.0.0 (2026-12-22)
 
 **Version 1 had a fault: its extraction left a ripple in the spectra.** The step that turns a detector image into a spectrum resampled

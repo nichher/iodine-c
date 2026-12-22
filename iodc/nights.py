@@ -56,7 +56,7 @@ def _frame(row, pf, raw, star, atlas, like, activity):
     except (OSError, TypeError, ValueError) as e:
         if not there or getattr(e, 'errno', None): raise
         discard(raw, [row]); archive.download(row, raw); h, jd, bvc, jdf, how, x = use()      # a damaged file that was already in the folder: fetch it once more
-    with open(p, 'rb') as f: sha = hashlib.file_digest(f, 'sha256').hexdigest()
+    with open(p, 'rb') as f: sha = hashlib.sha256(f.read()).hexdigest()
     x.update(koaid=row['koaid'], jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=float(h['EXPTIME']) if rules.frozen() else hires.exposure_length(h), time_doubt=hires.time_doubt(h), exm=archive.num(h.get('EXM0FWMP')) if archive.num(h.get('EXM0SSUM'), 0) > 0 else None, airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
              progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, **hires.sky(jd, star)); return x
 
