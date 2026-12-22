@@ -232,9 +232,9 @@ def do_planets(S, mstar=None, nmax=2, tell=True, reuse=False):
     act = {k: (x[ok], s[ok]) for k, (x, s) in activity.table({k: np.asarray(a) for k, a in A.items()}).items()}; rot = PL.rotation_hint(t, {k: act[k] for k in ('S index (Ca II)', 'H-alpha index') if k in act}); Z = PL.search(t, v, e, nmax)
     F = Z['fit']; P = F['planets'] if F else []; out = []
     for i, p in enumerate(P):
-        q = {k: float(x) for k, x in p.items()}; others = v - PL.model(t, F['params'], F['n'], False, F['t0']) + PL.orbit(t, *F['params'][5 * i:5 * i + 5]); q['fap'] = Z['steps'][i]['fap']
+        q = {k: float(x) for k, x in p.items()}; others = v - PL.model(t, F['params'], F['n'], False, F['t0']) + PL.orbit(t, *F['params'][5 * i:5 * i + 5]); q['fap'] = Z['steps'][i]['fap']; q['measured'] = PL.covered(p['P'], t)
         q['cautions'] = PL.cautions(p['P'], t, others, act, [b['P'] for j, b in enumerate(P) if j != i], rot[0] if rot and rot[1] < 0.01 else None)
-        if mstar: q['msini_earth'] = float(PL.msini(p['P'], p['K'], p['e'], mstar))
+        if mstar and q['measured']: q['msini_earth'] = float(PL.msini(p['P'], p['K'], p['e'], mstar))
         out.append(q)
     resid = F['resid'] if F else v; per, K, _ = PL.limits(t, resid, e)
     r = dict(nights=len(t), planets=out, note=Z['note'], jitter=float(F['jitter']) if F else PL.jitter(v, e), rms=float(np.std(v)), rms_residual=float(np.std(resid)), next_peak=dict(P=float(Z['steps'][-1]['period']), fap=Z['steps'][-1]['fap']) if len(Z['steps']) > len(out) else None,
@@ -242,7 +242,7 @@ def do_planets(S, mstar=None, nmax=2, tell=True, reuse=False):
     json.dump(r, open(S.path('planets.json'), 'w'), indent=1)
     if tell:
         for q in out:
-            if q['P'] > np.ptp(t): S.log(f"slow change: takes longer than the {np.ptp(t):.0f} d covered; its period and amplitude are not measured"); [S.log('   caution: ' + c) for c in q['cautions'][1:]]; continue
+            if not PL.covered(q['P'], t): S.log(f"slow change: takes too long for the {np.ptp(t):.0f} d covered; its period, amplitude and mass are not measured and must not be used"); [S.log('   caution: ' + c) for c in q['cautions'][1:]]; continue
             S.log(f"signal: P {q['P']:.4f} +- {q['P_err']:.4f} d, K {q['K']:.2f} +- {q['K_err']:.2f} m/s, e {q['e']:.2f}, false-alarm probability {q['fap']:.2g}" + (f", M sin i {q['msini_earth']:.1f} Earth masses" if mstar else '')); [S.log('   caution: ' + c) for c in q['cautions']]
         if not out: S.log(f"no significant period (best: {Z['steps'][0]['period']:.2f} d, false-alarm probability {Z['steps'][0]['fap']:.2g})")
     return r

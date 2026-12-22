@@ -9,6 +9,12 @@ from astropy.timeseries import LombScargle
 YEAR, MONTH, SIDEREAL_DAY = 365.25, 29.530589, 0.99726957
 
 
+MIN_CYCLES = 1.5      # a period counts as measured only if the data cover it at least this many times
+
+
+def covered(P, t): return bool(np.ptp(t) >= MIN_CYCLES * P)
+
+
 def jitter(v, e):
     """Extra scatter that makes the reduced chi-square about a constant equal to 1."""
     lo, hi = 0.0, 10 * np.std(v) + 1e-9; dof = max(len(v) - 1, 1)
@@ -148,7 +154,7 @@ def cautions(P, t, v, others, known=(), rotation=None):
     T = np.ptp(t); near = lambda a, b: abs(1 / a - 1 / b) < 1 / T; out = []
     for name, D in (('one day', 1.0), ('one sidereal day', SIDEREAL_DAY), ('half a year', YEAR / 2), ('one year', YEAR), ('the lunar month', MONTH)):
         if near(P, D): out.append(f'the period is that of {name}: calendar effects and errors of the barycentric correction or template have it too')
-    if P > T: out.insert(0, 'the period is longer than the time covered: period, amplitude and mass are not measured and must not be used')
+    if not covered(P, t): out.insert(0, f'the data cover this period only {T / P:.1f} times: period, amplitude and mass are not measured and must not be used')
     for q in known:
         for name, a in aliases(q).items():
             if near(P, a) and not near(P, q): out.append(f'the period is an alias ({name}) of the {q:.4g}-day signal')
@@ -166,11 +172,15 @@ def cautions(P, t, v, others, known=(), rotation=None):
 
 
 def rotation_hint(t, series, pmin=2.0, pmax=100.0, nboot=300):
-    """Best common period of the emission indicators between pmin and pmax days. Returns (period, false-alarm probability, indicator) or None."""
-    best = None
+    """Best period of the emission indicators between pmin and pmax days, after taking out the median of every observing season (activity cycles
+    of years would otherwise leak into short periods). Returns (period, false-alarm probability, indicator) or None."""
+    best = None; cut = np.cumsum(np.diff(t, prepend=t[:1]) > 90) if np.all(np.diff(t) >= 0) else np.zeros(len(t), int)
     for name, (x, s) in series.items():
         k = np.isfinite(x) & np.isfinite(s)
         if k.sum() < 12 or np.ptp(t[k]) < 2 * pmin: continue
+        x = np.array(x, float)
+        for c in np.unique(cut): i = (cut == c) & k; x[i] -= np.median(x[i]) if i.any() else 0; k = k & ~(i & (i.sum() < 3))      # a season with fewer than 3 nights says nothing
+        if k.sum() < 12: continue
         g = periodogram(t[k], x[k], s[k], pmin, min(pmax, np.ptp(t[k])), nboot)
         if best is None or g['fap'] < best[1]: best = (float(g['period']), g['fap'], name)
     return best
