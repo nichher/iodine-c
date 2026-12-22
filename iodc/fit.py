@@ -78,12 +78,23 @@ def _bary(jd, vel, voff, star):
 MIN_SHARE = 300 / 624      # a night needs this share of the pieces to give a velocity (300 of the 624 HIRES pieces, the version 2 rule)
 
 
+MAX_SPREAD = 10      # pieces that disagree this many times more than is usual for the star do not measure a velocity
+
+
+def spread(V, off):
+    """Scatter of the pieces of every row about their own median, after the offsets of the pieces."""
+    with np.errstate(all='ignore'): D = V - off; return combine.robust_sd(D, 1)
+
+
 def velocities(R, O, tem, star):
     """Night velocities with errors. err_ms = formal error scaled so that its median equals the scatter between random halves of the pieces."""
     V = np.array([r['vel'] - r['dv'] for r in R]); dv = np.array([r['dv'] for r in R]); n = np.isfinite(V).sum(1); ok = n >= np.ceil(MIN_SHARE * V.shape[1])
     if ok.sum() < 1: raise RuntimeError('no night has enough usable pieces of spectrum')
     if ok.sum() < 3: raise RuntimeError(f'{ok.sum()} usable nights: at least 3 are needed to combine the pieces of spectrum')
+    sp = np.full(len(R), np.nan); sp[ok] = spread(V[ok], combine.chunk_series(V[ok], None)[2]); torn = ok & (sp > MAX_SPREAD * np.nanmedian(sp))      # e.g. an exposure cut short: it would spoil the errors of all others
+    if (ok & ~torn).sum() >= 3: ok &= ~torn
+    else: torn[:] = False
     v = np.full(len(R), np.nan); e = v.copy(); W = np.zeros_like(V); v[ok], e[ok], off, sig, W[ok] = combine.chunk_series(V[ok], None); hs = halves(V[ok]); f = max(1.0, hs / np.median(e[ok]))
     jd = np.array([o.jd for o in O]); rv, bjd = _bary(jd, np.where(ok, v, 0) + dv, tem.voff, star); rv = np.where(ok, rv, np.nan)
     with np.errstate(all='ignore'): ph = np.sqrt(np.nansum((W * np.array([r['verr'] * r['photon'] for r in R])) ** 2, 1)) / W.sum(1); chi = np.array([np.nanmedian(1 / r['photon'] ** 2) for r in R])
-    return dict(bjd=bjd, rv=rv - np.nanmedian(rv), rv_absolute=float(np.nanmedian(rv)), err=e * f, err_formal=e, err_photon=ph, err_scale=f, half_split=hs, n_chunks=n, chi2=chi, ok=ok, V=V, off=off, sig=sig, W=W, dv=dv)
+    return dict(bjd=bjd, rv=rv - np.nanmedian(rv), rv_absolute=float(np.nanmedian(rv)), err=e * f, err_formal=e, err_photon=ph, err_scale=f, half_split=hs, n_chunks=n, chi2=chi, ok=ok, torn=torn, V=V, off=off, sig=sig, W=W, dv=dv)

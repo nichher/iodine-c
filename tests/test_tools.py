@@ -64,6 +64,14 @@ class Frames(unittest.TestCase):
         from iodc import activity
         rng = np.random.default_rng(0); lam = np.linspace(5050, 6200, 600); s = rng.uniform(20, 200, 600); b = 100 * rng.uniform(-1, 1, 20); V = rng.normal(0, 1, (20, 600)) * s + b[:, None] * np.log(lam / 5600) + rng.normal(0, 30, (20, 1)); c, e = activity.chromatic(V, lam); self.assertAlmostEqual(np.polyfit(b, c, 1)[0], 1, delta=.25); self.assertLess(np.std(c - b) / np.median(e), 1.6)
 
+    def test_one_bad_exposure_does_not_spoil_the_errors(self):
+        from types import SimpleNamespace as N
+        from iodc import fit
+        try: import astropy  # noqa: F401
+        except ImportError: self.skipTest('needs astropy')
+        rng = np.random.default_rng(3); V = rng.normal(0, 50, (12, 400)); V[4] = rng.normal(0, 6000, 400); R = [dict(vel=v, dv=0.0, verr=np.full(400, 40.0), photon=np.full(400, .9)) for v in V]
+        q = fit.velocities(R, [N(jd=2455000.0 + i) for i in range(12)], N(voff=0.0), dict(ra=10., dec=20., invented=True)); self.assertEqual(list(np.flatnonzero(q['torn'])), [4]); self.assertTrue(np.isnan(q['rv'][4])); self.assertLess(np.nanmedian(q['err']), 5)
+
     def test_flags_do_not_need_a_velocity(self):
         from iodc import flags
         q = dict(saturated=0, corr=.6, snr=200, shift_scatter_px=.2, background=.01, sun_alt=-50, moon_dist=90, moon_lit=.9, moon_alt=30, repaired=300, target='9407'); self.assertEqual(flags.frame(q, STAR), [])

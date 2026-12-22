@@ -189,7 +189,7 @@ def do_combine(S, choice=None, cores=1, per_exposure=False, midpoint=None):
     from . import activity, fit, flags
     O, R, tem, T, prof = do_fit(S, choice, cores, per_exposure, midpoint); pre = 'exposure_' if per_exposure else ''; main = 'exposure.csv' if per_exposure else 'night.csv'; v = fit.velocities(R, O, tem, S.info); fl = []
     for i, o in enumerate(O):
-        use = set(o.ids); f = sorted({x for q in o.frames if q['koaid'] in use for x in q['flags']}); fl.append(f + ([] if v['ok'][i] else ['few_chunks']))
+        use = set(o.ids); f = sorted({x for q in o.frames if q['koaid'] in use for x in q['flags']}); fl.append(f + ([] if v['ok'][i] else ['inconsistent' if v['torn'][i] else 'few_chunks']))
     snr = [float(np.nanmedian(np.where(o.good, o.flux / o.err, np.nan))) for o in O]
     rows = [(f"{v['bjd'][i]:.6f}", *(round(float(v[k][i]), 3) for k in ('rv', 'err', 'err_photon')), int(v['n_chunks'][i]), round(float(v['chi2'][i]), 3), round(snr[i], 1), ' '.join(fl[i]), ' '.join(o.ids)) for i, o in enumerate(O)]
     write_csv(S.path(main), [r + (o.midpoint,) for r, o in zip(rows, O)] if per_exposure else rows, NIGHT + (('midpoint',) if per_exposure else ()))

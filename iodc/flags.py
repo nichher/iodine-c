@@ -13,6 +13,7 @@ TEXT = {      # flag: (what it means, does the frame get left out)
     'moon': ('a bright Moon within 20 degrees: reflected sunlight may contaminate the spectrum', False),
     'cosmic_rays': ('unusually many damaged pixels were repaired', False),
     'wrong_target': ('the target name in the header does not fit the star', False),
+    'inconsistent': ('the pieces of spectrum contradict each other, as after a very short exposure: no velocity is given', True),
     'few_chunks': ('fewer than half of the pieces of spectrum are usable: no velocity is given', True),
 }
 
