@@ -25,19 +25,28 @@ def check(h0):
     """Raise FrameError unless the primary header belongs to the supported set-up."""
     if 'CCDGAIN' not in h0 or 'DETLSIZE' not in h0:
         raise FrameError('not a HIRES mosaic frame (frames before August 2004 come from another detector and are not supported)')
+    if str(h0['CCDGAIN']).strip().lower() not in GAIN: raise FrameError(f"detector gain setting {h0['CCDGAIN']!r} is unknown (expected low or high)")
     if str(h0.get('BINNING', '')).replace(' ', '') != '3,1':
         raise FrameError(f"binning {h0.get('BINNING')} is not supported (only 3,1)")
 
 
+def _section(card):
+    """'[5:687,1:4096]' -> [5, 687, 1, 4096]."""
+    return [int(v) for p in str(card).strip('[] ').split(',') for v in p.split(':')]
+
+
 def read(path, det=2):
     """One CCD of a raw frame. Returns image [row, column] in e- (wavelength increases with the row), its variance,
-    good-pixel mask, and the mask of pixels above the linear range."""
+    good-pixel mask, and the mask of pixels above the linear range. Any other layout than that of the mosaic since 2004 is refused."""
     from astropy.io import fits
     with fits.open(path) as h:
-        check(h[0].header); raw = np.asarray(h[det].data, float); gain = GAIN[h[0].header['CCDGAIN'].strip()][det - 1]
-        x0, x1 = (int(v) for v in h[det].header['DATASEC'].strip('[]').split(',')[0].split(':')); d0, d1 = (int(v) for v in h[det].header['DETSEC'].strip('[]').split(',')[0].split(':'))
-    raw = raw[:4076]; im = raw[:, x0 - 1:x1]; over = np.median(raw[:, x1 + 1:], 1, keepdims=True); sat = im > LINEAR_ADU; im = (im - over) * gain
-    if d0 > d1: im, sat = im[:, ::-1], sat[:, ::-1]
+        check(h[0].header); raw = np.asarray(h[det].data, float); gain = GAIN[str(h[0].header['CCDGAIN']).strip().lower()][det - 1]
+        try: x0, x1, y0, y1 = _section(h[det].header['DATASEC']); d0, d1, e0, e1 = _section(h[det].header['DETSEC'])
+        except (KeyError, ValueError) as e: raise FrameError(f'the header does not say where the data lie on CCD {det}') from e
+    if raw.shape[0] != 4096 or (y0, y1) != (1, 4096) or e0 > e1 or not (1 <= x0 < x1) or raw.shape[1] - x1 < 20:
+        raise FrameError(f"CCD {det} has a layout this program does not know (image {raw.shape[1]} x {raw.shape[0]}, data {x0}:{x1},{y0}:{y1})")
+    raw = raw[:4076]; im = raw[:, x0 - 1:x1]; over = np.median(raw[:, x1:], 1, keepdims=True); sat = im > LINEAR_ADU; im = (im - over) * gain      # sections count from 1 and include both ends: column x1 (from 0) is the first of the overscan
+    if d0 > d1: im, sat = im[:, ::-1], sat[:, ::-1]      # the overscan was taken off before turning the image, so its side is always the right one
     return im, np.clip(im, 0, None) + 3.1 ** 2, np.isfinite(im), sat
 
 
@@ -93,6 +102,9 @@ def dispersion(coef, n=4076):
     return np.array(W)
 
 
+MIN_SEGMENTS = 20      # of about 80 parts of the spectrum
+
+
 def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
     """spec: [ntrace, nrow] extracted spectra in detector order, taken through the iodine cell.
     Returns index of the trace that is reference order k (k = 0..15), wavelength [16, nrow], and a dict of quality numbers.
@@ -112,13 +124,16 @@ def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
             a, b = j * L, (j + 1) * L; x = X[k, a:b]
             if x.std() < 0.02: continue
             s, c = _peak(_xcorr(S[k + best, a:b], x, lag)); P.append(((a + b) / n - 1, (k - 7.5) / 7.5, s - lag, c))
-    P = np.array(P); u, v, s, c = P.T; good = c > 0.1; A = np.stack([np.ones_like(u), u, u ** 2, v, u * v], 1)
+    P = np.array(P).reshape(-1, 4); u, v, s, c = P.T; good = c > 0.1; A = np.stack([np.ones_like(u), u, u ** 2, v, u * v], 1)
+    if good.sum() < MIN_SEGMENTS: raise FrameError(f'the iodine lines are seen in only {good.sum()} of {len(P)} parts of the spectrum: no wavelength scale can be made')
     good &= np.abs(s - np.median(s[good])) < 15
     for _ in range(6):
+        if good.sum() < MIN_SEGMENTS: raise FrameError(f'only {good.sum()} of {len(P)} parts of the spectrum agree on the wavelength scale')
         q = np.linalg.lstsq(A[good] * c[good, None], s[good] * c[good], rcond=None)[0]; r = s - A @ q; sd = 1.4826 * np.median(np.abs(r[good])) + 0.02; good = np.abs(r) < 4 * sd
     wave = dispersion(q, n); x = np.arange(n)
     for k in used: sh = _shift(q, k, n); y = np.interp(x - sh, x, X[k]); corr[used.index(k)] = S[k + best] @ y / np.sqrt((S[k + best] @ S[k + best]) * (y @ y))      # correlation with the shifts removed
-    return np.arange(no) + best, wave, dict(corr=float(np.median(corr)), shift_px=float(q[0]), shift_scatter_px=float(sd), n_segments=int(good.sum()), coef=q)
+    bad = [int(k) for k, a in zip(used, corr) if a < 0.3 * np.median(corr)]      # an order that does not show its iodine lines is not what it seems
+    return np.arange(no) + best, wave, dict(bad_orders=bad, corr_order={int(k): float(a) for k, a in zip(used, corr)}, corr=float(np.median(corr)), shift_px=float(q[0]), shift_scatter_px=float(sd), n_segments=int(good.sum()), coef=q)
 
 
 # ---------------------------------------------------------------- one frame
@@ -187,13 +202,15 @@ def extract(path, pixel_flat, atlas=None, like=None, activity=True):
     else:      # no iodine: the orders lie where they lay in the iodine frame, apart from a common shift along the slit
         mid = tr.shape[1] // 2; d = tr[:, mid][:, None] - like['trace'][:, mid][None]; idx = np.abs(d).argmin(0); off = d[idx, np.arange(16)]
         if np.ptp(off) > 2 or np.abs(np.median(off)) > 6: raise FrameError('orders do not line up with the iodine frame of the night')
-        wave = like['wave'].copy(); q = dict(corr=np.nan, shift_px=like['shift_px'], shift_scatter_px=np.nan, n_segments=0, coef=like['coef'])
-    f, e, tr = F[idx], S[idx], tr[idx]; r = np.arange(im.shape[0])[:, None]
+        wave = like['wave'].copy(); q = dict(bad_orders=[], corr=np.nan, shift_px=like['shift_px'], shift_scatter_px=np.nan, n_segments=0, coef=like['coef'])
+    f, e, tr = F[idx], S[idx], tr[idx]; off = tr[:, 2038] - reference()['trace'][:, 1]; lost = sorted(set(q['bad_orders']) | set(np.flatnonzero(np.abs(off - np.median(off)) > 3).tolist()))      # traces keep their spacing: one that is out of line is not the order it should be
+    if len(lost) > 3: raise FrameError(f'{len(lost)} of 16 orders are not where they should be')
+    f[lost] = np.nan; e[lost] = np.nan; r = np.arange(im.shape[0])[:, None]
     near = np.clip(np.round(tr[:, :, None]).astype(int) + np.arange(-2, 3), 0, im.shape[1] - 1); hit = sat[r, near].any(2)
     f = np.where(hit, np.nan, f); e = np.where(hit, np.nan, e)      # pixels above the linear range are not used
     with np.errstate(all='ignore'): snr = np.nanmedian(f / e, 1)
     out = dict(flux=f.astype(np.float32), err=e.astype(np.float32), wave=wave, trace=tr, coef=q['coef'], corr=q['corr'], shift_px=q['shift_px'], shift_scatter_px=q['shift_scatter_px'],
-               snr=float(np.median(snr)), saturated=float(hit.mean()), repaired=int(rep[idx].sum()), background=float(np.median([_side_background(im, c) for c in tr]) * 9 / max(np.nanmedian(f), 1.0)),
+               snr=float(np.nanmedian(snr)), lost_orders=lost, saturated=float(hit.mean()), repaired=int(rep[idx].sum()), background=float(np.median([_side_background(im, c) for c in tr]) * 9 / max(np.nanmedian(f), 1.0)),
                spatial_shift=float(np.median(tr[:, 2038] - reference()['trace'][:, 1])))
     if activity: out['activity'] = activity_orders(path, out['spatial_shift'], q['coef'])
     return out

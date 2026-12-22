@@ -5,6 +5,7 @@ TEXT = {      # flag: (what it means, does the frame get left out)
     'saturated': ('more than 5% of the spectrum is too bright for the detector (not linear)', True),
     'partly_saturated': ('a few pixels were too bright for the detector; they are masked', False),
     'order_match': ('the iodine lines or spectral orders were not recognised', True),
+    'lost_order': ('one or more orders of the spectrum were not where they should be and are not used', False),
     'low_snr': ('little light: the photon noise is large', False),
     'wavelength': ('the iodine lines give inconsistent wavelength shifts', False),
     'background': ('the sky or scattered light beside the star is bright compared with the star', False),
@@ -31,6 +32,7 @@ def frame(q, star, limits=LIMITS):
     if q['saturated'] > L['saturated']: out.append('saturated')
     elif q['saturated'] > L['partly_saturated']: out.append('partly_saturated')
     if q['corr'] < L['corr']: out.append('order_match')
+    if q.get('lost_orders'): out.append('lost_order')
     if q['snr'] < L['snr_low']: out.append('low_snr')
     if q['shift_scatter_px'] > L['shift_scatter']: out.append('wavelength')
     if q['background'] > L['background']: out.append('background')

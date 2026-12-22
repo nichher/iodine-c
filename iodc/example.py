@@ -44,11 +44,11 @@ def write(out):
     os.makedirs(os.path.join(out, 'cache'), exist_ok=True); json.dump(STAR, open(os.path.join(out, 'star.json'), 'w')); S = stages.Star('Example star', out, os.path.join(out, 'cache'), os.path.join(out, 'star.json')); os.makedirs(S.path('nights'), exist_ok=True); atlas, tem, O, v = make()
     np.savez(os.path.join(S.cache, 'keck_i2_930317R0.003.npz'), wave=atlas[0], flux=atlas[1]); newtemplate.save(S.path('template.npz'), tem, note='invented'); json.dump(dict(star=STAR, nights={}, nights_public=0, template_nights={}, rejected={}), open(S.path('plan.json'), 'w'))
     for o in O:
-        q = dict(koaid='INVENTED.' + o.night, exptime=0.0, snr=200.0, flags=[], jd=o.jd); np.savez_compressed(S.path('nights', o.night + '_0.npz'), flux=o.flux.astype(np.float32), err=o.err.astype(np.float32), wave=o.wave, jd=o.jd, bvc=o.bvc, ids=np.array([q['koaid']]), frames=json.dumps([q]), star='Example star', flat='')
+        q = dict(koaid='INVENTED.' + o.night, exptime=0.0, snr=200.0, flags=[], jd=o.jd, bvc=o.bvc); np.savez_compressed(S.path('nights', o.night + '_0.npz'), flux=o.flux.astype(np.float32), err=o.err.astype(np.float32), wave=o.wave, jd=o.jd, bvc=o.bvc, ids=np.array([q['koaid']]), frames=json.dumps([q]), star='Example star', flat='')
     return S, v
 
 
 def run(out):
     from . import report, stages
     t = time.time(); S, v = write(out); stages.do_combine(S); stages.do_planets(S); f = report.make(S); N = stages.read_csv(S.path('night.csv')); d = N['rv_ms'] - v; d -= d.mean(); shutil.rmtree(S.path('fits'), ignore_errors=True)
-    print(f"put in: period {PLANET['P']} d, amplitude {PLANET['K']} m/s. Night velocities are right to {np.std(d):.1f} m/s (typical error given: {np.median(N['err_ms']):.1f}).\nreport: {f}   ({time.time() - t:.0f} s)"); return S, d
+    print(f"put in: period {PLANET['P']} d, amplitude {PLANET['K']} m/s. Night velocities (barycentric: the Earth's motion of up to {np.ptp([json.loads(str(np.load(S.path('nights', f))['frames']))[0]['bvc'] for f in os.listdir(S.path('nights'))]) / 1000:.0f} km/s is removed) are right to {np.std(d):.1f} m/s (typical error given: {np.median(N['err_ms']):.1f}).\nreport: {f}   ({time.time() - t:.0f} s)"); return S, d

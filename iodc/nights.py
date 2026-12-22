@@ -46,7 +46,7 @@ def _frame(row, pf, work, star, atlas, like, activity, keep_raw):
              progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, **hires.sky(jd, star)); return x
 
 
-QUALITY = ('koaid', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
+QUALITY = ('koaid', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'lost_orders', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
 
 
 def _json(x): return {k: (round(v, 6) if isinstance(v, float) and not k.startswith('jd') else v) for k, v in x.items()}

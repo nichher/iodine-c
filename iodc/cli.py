@@ -23,7 +23,7 @@ def _nights(s):
 
 
 def parser():
-    P = argparse.ArgumentParser(prog='iodine-c', description='Radial velocities from public Keck/HIRES iodine spectra.', epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter); sub = P.add_subparsers(dest='cmd', required=True, metavar='command')
+    P = argparse.ArgumentParser(prog='iodine-c', description='Barycentric radial velocities from public Keck/HIRES iodine spectra: from the name of a star to one velocity per night.', epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter); sub = P.add_subparsers(dest='cmd', required=True, metavar='command')
     P.add_argument('--version', action='version', version='iodine-c ' + _version()); P.add_argument('--debug', action='store_true', help='show the full error trace')
     def add(name, text, star=True):
         p = sub.add_parser(name, help=text, description=text)

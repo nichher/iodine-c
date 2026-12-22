@@ -42,6 +42,28 @@ class Frames(unittest.TestCase):
         self.assertEqual(list(idx), list(range(1, 17))); self.assertLess(np.abs((wave - W) / np.gradient(W, axis=1)).max(), .1); self.assertGreater(q['corr'], .9)
         with self.assertRaises(hires.FrameError): hires.identify(rng.poisson(1e4, (17, 4076)).astype(float), (w, f))
 
+    def test_review_findings(self):
+        """Outside review of the first version: no silent zero shift; one wrong order is marked; other detector layouts are refused."""
+        from iodc import hires
+        from scipy.ndimage import gaussian_filter1d
+        rng = np.random.default_rng(1); w = np.arange(4985., 6320., .005); f = np.ones_like(w)
+        for c, d in zip(rng.uniform(5000, 6300, 20000), rng.exponential(.25, 20000)): i = int((c - w[0]) / .005); f[i - 12:i + 13] *= 1 - min(d, .9) * np.exp(-.5 * (np.arange(-12, 13) / 4) ** 2)
+        W = hires.dispersion(np.array([2.0, 0, 0, 0, 0])); S = rng.poisson(np.array([gaussian_filter1d(np.interp(a, w, f), 1.7) * 1e4 for a in W])).astype(float)
+        B = S.copy(); B[6] = rng.poisson(1e4, 4076); self.assertEqual(hires.identify(B, (w, f))[2]['bad_orders'], [6]); self.assertEqual(hires.identify(S, (w, f))[2]['bad_orders'], [])
+        with self.assertRaises(hires.FrameError): hires.identify(rng.poisson(1e4, (16, 4076)).astype(float), (w, f), min_corr=-1)      # every part of the spectrum below the limit
+        try: from astropy.io import fits
+        except ImportError: self.skipTest('needs astropy')
+        def write(p, gain='low', data='[5:687,1:4096]', det='[4096:2048,1:4096]', ny=4096):
+            h = fits.Header(); h['CCDGAIN'], h['DETLSIZE'], h['BINNING'] = gain, 'x', '3,1'; im = np.full((ny, 713), 1000., np.float32); im[:, 4:687] += 50; x = fits.ImageHDU(im); x.header['DATASEC'], x.header['DETSEC'] = data, det; fits.HDUList([fits.PrimaryHDU(header=h), x, x.copy(), x.copy()]).writeto(p, overwrite=True); return p
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, 'f.fits'); im = hires.read(write(p, ' Low '))[0]; self.assertEqual(im.shape, (4076, 683)); self.assertTrue(np.allclose(im, 105))
+            for k in (dict(gain='medium'), dict(data='[5:710,1:4096]'), dict(det='[4096:2048,4096:1]'), dict(ny=2048), dict(data='none')):
+                with self.assertRaises(hires.FrameError): hires.read(write(p, **k))
+
+    def test_colour_index_is_not_diluted(self):
+        from iodc import activity
+        rng = np.random.default_rng(0); lam = np.linspace(5050, 6200, 600); s = rng.uniform(20, 200, 600); b = 100 * rng.uniform(-1, 1, 20); V = rng.normal(0, 1, (20, 600)) * s + b[:, None] * np.log(lam / 5600) + rng.normal(0, 30, (20, 1)); c, e = activity.chromatic(V, lam); self.assertAlmostEqual(np.polyfit(b, c, 1)[0], 1, delta=.25); self.assertLess(np.std(c - b) / np.median(e), 1.6)
+
     def test_flags_do_not_need_a_velocity(self):
         from iodc import flags
         q = dict(saturated=0, corr=.6, snr=200, shift_scatter_px=.2, background=.01, sun_alt=-50, moon_dist=90, moon_lit=.9, moon_alt=30, repaired=300, target='9407'); self.assertEqual(flags.frame(q, STAR), [])
