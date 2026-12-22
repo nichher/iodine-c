@@ -73,6 +73,9 @@ Version 2 results: [docs/v2_results.md](docs/v2_results.md).
 period 14.6523 +- 0.0015 days, amplitude 74.3 +- 2.8 m/s (published: 14.6516 days, 71.37 m/s; Bourrier et al. 2018). With all published periods given: b 71.6 +- 1.1 m/s,
 c 9.95 +- 1.11 (published 9.89). The slow signals of planet d and the magnetic cycle are not usable from these data: they cover less than 1.5 turns.
 
+**Example, 51 Peg,** the first planet found around a star like the Sun: 74 nights from 2006 to 2023 in 71 minutes on a RockPro64, a small ARM board
+(`out/v3_51peg.txt`; frozen rules with `--radius 60`). Period 4.23081 +- 0.00002 days, amplitude 55.2 +- 0.5 m/s (published: 4.2308 days, about 56 m/s).
+
 ## Speed (fit only, measured for version 2)
 
 One CPU core, one star-night (624 pieces of spectrum, two fitting passes), same spectra for both codes:
