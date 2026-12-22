@@ -20,7 +20,7 @@ Accuracy (`docs/v3_heldout.md`)
 - One of three planet hosts failed: 16 Cyg B, 115 m/s, because exposures of 16 Cyg A were mixed in. HD 210277 b came out 8.6% high.
 
 Changed after that test, now the default (`docs/defaults.md`; `--science frozen` switches them off; the default has had no held-out test itself)
-- Exposures of other stars are left out by name, and beyond 60 arcsec; also for the template. `--also NAME` lets a name in.
+- Exposures of other stars are left out by name, and beyond 60 arcsec; also for the template (16 Cyg B run again: 3.14 m/s, a second look). `--also NAME` lets a name in.
 - `EXPTIME` is wrong in some headers; `ELAPTIME` is used there. Version 2 is affected too. The middle of an exposure can be off by up to 250 s (about 9 m/s).
 - Every night uses its own flat field, or that of the nearest night. Before, it depended on the cache.
 

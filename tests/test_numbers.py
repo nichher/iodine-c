@@ -45,6 +45,10 @@ class Numbers(unittest.TestCase):
         o = subprocess.run([sys.executable, '-I', os.path.join(common.ROOT, 'scripts', 'v3', 'barycentric_slope.py')], capture_output=True, text=True, check=True).stdout; self.assertEqual(o, read('out', 'v3_barycentric_slope.txt'))
         for k, row in (('six steady stars', 'six steady held-out stars'), ('tuning, four stars', 'four tuning stars'), ('HD 143761', 'HD 143761 (rho CrB)'), ('HD 210277', 'HD 210277'), ('HD 186427', '16 Cyg B, clean nights'), ('all thirteen', 'all thirteen')): m = re.search(re.escape(k) + r': (\d+) nights, slope (\S+ \+- \S+)', o); self.has(f'| {row} | {m[1]} | {m[2]} |', 'docs/v3_heldout.md')
 
+    def test_16_cyg_b_again(self):
+        m = re.search(r'scored 20 d (\S+ \+- \S+) .*\nK ours (\S+ \+- \S+),', read('out', 'v3_16cygb_default.txt')); self.has(f'd = {m[1]} m/s and an amplitude of {m[2]} m/s', 'README.md'); self.has(f'd {m[1]} m/s instead of 115.08; K {m[2]}', 'docs/v3_heldout.md'); self.has(f'115.08 -> {m[1].split()[0]} m/s', 'docs/defaults.md')
+        m = re.search(r'frozen flats d (\S+), own flats d (\S+) \((\d+) nights\); change rms (\S+), max (\S+);', read('out', 'v3_flats.txt')); self.has(f'change by {float(m[4]):.1f} m/s rms, at most {float(m[5]):.1f} m/s; d {m[1]} -> {m[2]} m/s ({m[3]} nights)', 'docs/defaults.md')
+
     def test_selection(self):
         s = read('out', 'v3_selection.txt'); a, b = map(int, re.search(r'all: (\d+) exposures -> (\d+)', s).groups()); self.has(f'tested on {a} exposures of the 13 stars', 'docs/defaults.md'); self.has(f'{b} kept, {a - b} left out', 'docs/defaults.md'); self.assertNotIn('DIFFERENT', s); self.assertNotIn('DIFFERENT', read('out', 'v3_frozen_check.txt'))
 

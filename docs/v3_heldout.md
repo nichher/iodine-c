@@ -44,7 +44,9 @@ the two stars are so alike that the pieces of spectrum agree with each other.
 ## Second looks (made after the score was known; not part of the test)
 
 - 16 Cyg B, only the 9 nights without exposures of 16 Cyg A, nothing fitted again: 2.65 +- 0.66 m/s. The template was still that of 16 Cyg A.
-- @CYG@
+- 16 Cyg B again with the default rules, from the raw frames, same 20 dates: 43 exposures, none of 16 Cyg A, also in the template. d 3.14 +- 0.51 m/s instead of 115.08;
+  K 51.28 +- 1.36 (published velocities, same nights: 52.33 +- 1.39; literature 50.5). `out/v3_16cygb_default.txt`. This shows that the repair works on the case it was made for,
+  no more than that
 - Exposure lengths corrected (docs/defaults.md): pooled six 2.76 +- 0.24 instead of 2.79 +- 0.24.
 - The night of the template matters by about 2 m/s. On three tuning stars, night velocities made with two templates differ by 2.1 to 2.3 m/s rms.
   The average of the two lowers d from 2.22 to 1.84 m/s, pooled. This is not in version 3; it has to pass a test of its own first.

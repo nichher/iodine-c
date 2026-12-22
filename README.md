@@ -42,7 +42,8 @@ scatter of our night velocities minus the published ones of the same exposures (
 | 16 Cyg B b | 20 | 61.77 +- 52.93 | 52.33 +- 1.39 | 50.5 | **failed**, d = 115 m/s |
 
 **What went wrong with 16 Cyg B:** 19 of its 62 exposures, and all those used for its template, were of the neighbour star 16 Cyg A. The default now leaves out
-exposures of other stars. @CYGR@
+exposures of other stars. Run again with it, the same 20 nights give
+d = 3.14 +- 0.51 m/s and an amplitude of 51.28 +- 1.36 m/s. That is a second look at a star whose failure led to the repair, not a passed test.
 
 **These numbers belong to `--science frozen`.** The default differs in which exposures, exposure lengths and flat fields it uses. The effects were
 measured, but the default has not had such a test itself: [docs/defaults.md](docs/defaults.md).
