@@ -1,0 +1,16 @@
+HD 221354: nights 12 (rejected 0), scored 12, d rms 2.02 +- 0.43 m/s, published rms 2.03, own rms 2.07 (12 nights), median error 2.19, z rms 0.90, within 1 sigma 67%, 2 sigma 100%, S/N 369
+HD 12051: nights 12 (rejected 0), scored 12, d rms 3.15 +- 0.67 m/s, published rms 2.40, own rms 2.24 (12 nights), median error 2.32, z rms 1.26, within 1 sigma 42%, 2 sigma 100%, S/N 374
+HD 51419: nights 12 (rejected 0), scored 12, d rms 2.71 +- 0.58 m/s, published rms 2.73, own rms 2.57 (12 nights), median error 3.16, z rms 0.79, within 1 sigma 75%, 2 sigma 100%, S/N 364
+HD 32147: nights 12 (rejected 0), scored 12, d rms 4.18 +- 0.89 m/s, published rms 2.92, own rms 3.12 (12 nights), median error 2.45, z rms 1.72, within 1 sigma 33%, 2 sigma 75%, S/N 410
+HD 122064: nights 11 (rejected 0), scored 11, d rms 1.97 +- 0.44 m/s, published rms 2.03, own rms 2.71 (11 nights), median error 2.36, z rms 0.84, within 1 sigma 73%, 2 sigma 100%, S/N 275
+HD 4628: nights 12 (rejected 0), scored 12, d rms 1.93 +- 0.41 m/s, published rms 2.03, own rms 1.93 (12 nights), median error 2.27, z rms 0.91, within 1 sigma 75%, 2 sigma 92%, S/N 380
+HD 143761 (rho CrB b): nights 20, d rms 3.55 +- 0.58; slope ours/published 1.0110 +- 0.0180; K ours 66.35 +- 1.68, K published same nights 65.61 +- 1.23 (literature 67.3); ratio ours/published 1.0113; residual rms ours 5.10, z rms 1.24; gate (K within 5% or 2 sigma of the literature value): PASS
+HD 210277 (HD 210277 b): nights 20, d rms 3.70 +- 0.60; slope ours/published 1.0686 +- 0.0383; K ours 42.25 +- 1.74, K published same nights 39.45 +- 1.01 (literature 38.9); ratio ours/published 1.0711; residual rms ours 4.00, z rms 1.32; gate (K within 5% or 2 sigma of the literature value): PASS
+HD 186427 (16 Cyg B b): nights 20, d rms 115.08 +- 18.67; slope ours/published 0.9197 +- 1.0196; K ours 61.77 +- 52.93, K published same nights 52.33 +- 1.39 (literature 50.5); ratio ours/published 1.1803; residual rms ours 116.53, z rms 44.91; gate (K within 5% or 2 sigma of the literature value): PASS
+STEADY pooled: 71 nights, 6 stars, d rms 2.79 +- 0.24 m/s; z rms 1.12; within 1 sigma 61%, within 2 sigma 94%
+HD 221354 injection: injm10: slope 0.9941 +- 0.0048, rms of (recovered - injected) 0.13 m/s, 12 nights
+HD 12051 injection: injm10: slope 0.9979 +- 0.0088, rms of (recovered - injected) 0.18 m/s, 12 nights
+HD 51419 injection: injm10: slope 0.9903 +- 0.0066, rms of (recovered - injected) 0.16 m/s, 12 nights
+HD 32147 injection: injm10: slope 0.9801 +- 0.0056, rms of (recovered - injected) 0.19 m/s, 12 nights
+HD 122064 injection: injm10: slope 1.0074 +- 0.0155, rms of (recovered - injected) 0.33 m/s, 11 nights
+HD 4628 injection: injm10: slope 0.9908 +- 0.0043, rms of (recovered - injected) 0.13 m/s, 12 nights

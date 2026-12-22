@@ -1,0 +1,46 @@
+HD 221354: 29 exposures used in 12 nights; other target name 0, pointing > 60 arcsec 0, nights touched 0; EXPTIME/ELAPTIME differ 1 (geometric mid-time: 0; largest mid-time shift 0 s)
+   preset d rms 2.02 (12 nights) | SECOND LOOK without touched nights 2.02 (12) | SECOND LOOK corrected mid-times 2.02
+      HI.20070802.51066: EXPTIME 50.7 s, ELAPTIME 49 s, mid-time exposure meter
+HD 12051: 38 exposures used in 12 nights; other target name 0, pointing > 60 arcsec 0, nights touched 0; EXPTIME/ELAPTIME differ 1 (geometric mid-time: 1; largest mid-time shift 57 s)
+   preset d rms 3.15 (12 nights) | SECOND LOOK without touched nights 3.15 (12) | SECOND LOOK corrected mid-times 2.93
+      HI.20071227.28749: EXPTIME 0.1 s, ELAPTIME 115 s, mid-time geometric
+HD 51419: 30 exposures used in 12 nights; other target name 0, pointing > 60 arcsec 0, nights touched 0; EXPTIME/ELAPTIME differ 3 (geometric mid-time: 1; largest mid-time shift 7 s)
+   preset d rms 2.71 (12 nights) | SECOND LOOK without touched nights 2.71 (12) | SECOND LOOK corrected mid-times 2.69
+      HI.20090903.54637: EXPTIME 19.9 s, ELAPTIME 38 s, mid-time exposure meter
+      HI.20090903.54721: EXPTIME 37.8 s, ELAPTIME 36 s, mid-time exposure meter
+      HI.20130204.22122: EXPTIME 0.1 s, ELAPTIME 43 s, mid-time geometric
+HD 32147: 37 exposures used in 12 nights; other target name 0, pointing > 60 arcsec 0, nights touched 0; EXPTIME/ELAPTIME differ 1 (geometric mid-time: 0; largest mid-time shift 0 s)
+   preset d rms 4.18 (12 nights) | SECOND LOOK without touched nights 4.18 (12) | SECOND LOOK corrected mid-times 4.18
+      HI.20090809.53747: EXPTIME 39.6 s, ELAPTIME 78 s, mid-time exposure meter
+HD 122064: 17 exposures used in 11 nights; other target name 0, pointing > 60 arcsec 0, nights touched 0; EXPTIME/ELAPTIME differ 2 (geometric mid-time: 1; largest mid-time shift 26 s)
+   preset d rms 1.97 (11 nights) | SECOND LOOK without touched nights 1.97 (11) | SECOND LOOK corrected mid-times 1.97
+      HI.20070726.34086: EXPTIME 61.6 s, ELAPTIME 60 s, mid-time exposure meter
+      HI.20150729.21627: EXPTIME 0.1 s, ELAPTIME 52 s, mid-time geometric
+HD 4628: 32 exposures used in 12 nights; other target name 0, pointing > 60 arcsec 0, nights touched 0; EXPTIME/ELAPTIME differ 3 (geometric mid-time: 2; largest mid-time shift 4 s)
+   preset d rms 1.93 (12 nights) | SECOND LOOK without touched nights 1.93 (12) | SECOND LOOK corrected mid-times 1.93
+      HI.20090830.50745: EXPTIME 9.0 s, ELAPTIME 17 s, mid-time exposure meter
+      HI.20150714.54431: EXPTIME 0.1 s, ELAPTIME 11 s, mid-time geometric
+      HI.20150714.54542: EXPTIME 0.1 s, ELAPTIME 13 s, mid-time geometric
+HD 143761: 60 exposures used in 20 nights; other target name 0, pointing > 60 arcsec 0, nights touched 0; EXPTIME/ELAPTIME differ 2 (geometric mid-time: 2; largest mid-time shift 5 s)
+   preset d rms 3.55 (20 nights) | SECOND LOOK without touched nights 3.55 (20) | SECOND LOOK corrected mid-times 3.54
+      HI.20150929.17423: EXPTIME 0.1 s, ELAPTIME 16 s, mid-time geometric
+      HI.20150929.17483: EXPTIME 0.1 s, ELAPTIME 13 s, mid-time geometric
+HD 210277: 31 exposures used in 20 nights; other target name 0, pointing > 60 arcsec 0, nights touched 0; EXPTIME/ELAPTIME differ 2 (geometric mid-time: 0; largest mid-time shift 0 s)
+   preset d rms 3.70 (20 nights) | SECOND LOOK without touched nights 3.70 (20) | SECOND LOOK corrected mid-times 3.70
+      HI.20070723.43298: EXPTIME 41.9 s, ELAPTIME 40 s, mid-time exposure meter
+      HI.20090909.45842: EXPTIME 17.7 s, ELAPTIME 34 s, mid-time exposure meter
+HD 186427: 62 exposures used in 20 nights; other target name 19, pointing > 60 arcsec 0, nights touched 11; EXPTIME/ELAPTIME differ 0 (geometric mid-time: 0; largest mid-time shift 0 s)
+   preset d rms 115.08 (20 nights) | SECOND LOOK without touched nights 2.65 (9) | SECOND LOOK corrected mid-times 115.08
+      HI.20060711.39634: target '186408', 27 arcsec off
+      HI.20060711.39709: target '186408', 27 arcsec off
+      HI.20060711.39811: target '186408', 27 arcsec off
+      HI.20091208.16247: target '186408', 40 arcsec off
+      HI.20100426.54599: target '186408', 28 arcsec off
+      HI.20110315.57239: target '186408', 40 arcsec off
+      HI.20110315.57300: target '186408', 40 arcsec off
+      HI.20110315.57360: target '186408', 40 arcsec off
+      HI.20110619.36538: target '186408', 32 arcsec off
+      HI.20110817.19071: target '186408', 32 arcsec off
+      HI.20120401.56670: target '186408', 29 arcsec off
+      HI.20130803.22815: target '186408', 52 arcsec off
+      ... 7 more

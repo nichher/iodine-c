@@ -1,0 +1,19 @@
+held-out | HD 221354: 12 nights, d 2.02 +- 0.43 m/s, z 0.90; second look, exposure length corrected: 2.02
+held-out | HD 12051: 12 nights, d 3.15 +- 0.67 m/s, z 1.26; second look, exposure length corrected: 2.99
+held-out | HD 51419: 12 nights, d 2.71 +- 0.58 m/s, z 0.79; second look, exposure length corrected: 2.69
+held-out | HD 32147: 12 nights, d 4.18 +- 0.89 m/s, z 1.72; second look, exposure length corrected: 4.18
+held-out | HD 122064: 11 nights, d 1.97 +- 0.44 m/s, z 0.84; second look, exposure length corrected: 1.97
+held-out | HD 4628: 12 nights, d 1.93 +- 0.41 m/s, z 0.91; second look, exposure length corrected: 1.93
+held-out | HD 143761: 20 nights, d 3.55 +- 0.58 m/s, z 1.24; second look, exposure length corrected: 3.54
+held-out | HD 210277: 20 nights, d 3.70 +- 0.60 m/s, z 1.32; second look, exposure length corrected: 3.70
+held-out | HD 186427: 20 nights, d 115.08 +- 18.67 m/s, z 44.91; second look, exposure length corrected: 115.08; second look, 9 nights without exposures of 16 Cyg A: 2.65 +- 0.66
+tuning | HD 185144: 17 nights, d 1.72 +- 0.30 m/s, z 0.72
+tuning | HD 10700: 21 nights, d 2.19 +- 0.35 m/s, z 1.07
+tuning | HD 9407: 13 nights, d 2.16 +- 0.44 m/s, z 0.81
+tuning | HD 75732: 27 nights, d 3.29 +- 0.46 m/s, z 1.72
+tuning (default template) | HD 9407: 13 nights, d 2.78 +- 0.57 m/s, z 1.21
+pooled | held-out, six steady stars: 2.79 +- 0.24 m/s, 71 nights; with N instead of N - 1: 2.67
+pooled | the same, second look, exposure length corrected: 2.76 +- 0.24 m/s, 71 nights; with N instead of N - 1: 2.64
+pooled | tuning, four stars: 2.55 +- 0.21 m/s, 78 nights; with N instead of N - 1: 2.48
+pooled | tuning, three steady stars: 2.04 +- 0.21 m/s, 51 nights; with N instead of N - 1: 1.98
+errors | held-out, six steady stars: z 1.12, within 1 sigma 61%, within 2 sigma 94%

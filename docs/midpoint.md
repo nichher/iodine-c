@@ -16,4 +16,5 @@ There is no evidence that the readings more than 30% off are wrong; `--science n
 Every exposure says which value was used (`exposure.csv`; `midpoints` in `result.json`).
 
 **A trap:** `EXPTIME` is wrong in some frames (0.66 s for an exposure of 329 s when the exposure meter ended it). On four stars it differs from `ELAPTIME` by
-more than 1.5 s in 174 of 3674 exposures; the worst puts the middle 250 s off. `--science v3.0` keeps the card and raises the flag `check_time`; `next` corrects it.
+more than 1.5 s in 174 of 3674 exposures; the worst puts the middle 250 s off. The default uses `ELAPTIME` there and
+sets the flag `time_corrected`; if the header contradicts itself, `EXPTIME` is kept with the flag `check_time`. `--science frozen` always keeps `EXPTIME`.

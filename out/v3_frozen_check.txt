@@ -1,0 +1,10 @@
+HD12051: exposures identical, template exposures identical
+HD122064: exposures identical, template exposures identical
+HD143761: exposures identical, template exposures identical
+HD186427: exposures identical, template exposures identical
+HD210277: exposures identical, template exposures identical
+HD221354: exposures identical, template exposures identical
+HD32147: exposures identical, template exposures identical
+HD4628: exposures identical, template exposures identical
+HD51419: exposures identical, template exposures identical
+HD12051: same spectra and template, 12 nights: largest difference of a velocity 0.0004 m/s, of an error 0.0004 m/s

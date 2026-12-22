@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 (draft, not released)
+## 3.0.0 (2026-12-22)
 
 New
 - `iodine-c run "STAR"`: from the public Keck archive to barycentric velocities, activity indicators, a period search and one HTML report.
@@ -8,23 +8,25 @@ New
 - `iodine-c batch`: many stars. `--jobs`, `--memory`, `--raw`, `--max-raw-gb`, `--quiet`. Downloads stay one at a time.
 - Raw frames are read without PypeIt; the iodine lines give the starting wavelengths. Star templates are made from public exposures.
 - One velocity per exposure (`--per-exposure`), mid-times from the exposure meter, a profile with every setting and its reason.
-- `pip install .`; tested on Python 3.13 and 3.14 (x86-64) and, under emulation, 3.12 (ARM).
+- `pip install .`
 
-Changed velocities (`--science v3.0`, the default)
+Changed velocities
 - New templates; a correction for air wavelengths; errors scaled per star (1 to 3) plus 1 m/s.
 - A masked pixel holding NaN no longer spoils its piece of spectrum (same bits as before for finite data).
 - The version 2 fit settings are still there: `--profile v2`.
 
-Found after the rules were frozen (only with `--science next`; the default raises a flag instead)
-- `EXPTIME` is wrong in some headers; version 2 is affected too. The middle of an exposure can be off by up to 250 s (about 9 m/s).
-- One exposure of another star (that companion) made the errors of all exposures of a star ten times too large (only with `--per-exposure`; fixed there in both).
+Accuracy (`docs/v3_heldout.md`)
+- Tested once on nine stars never used in development, with the rules frozen before: six steady stars 2.79 +- 0.24 m/s against published velocities (71 nights).
+- One of three planet hosts failed: 16 Cyg B, 115 m/s, because exposures of 16 Cyg A were mixed in. HD 210277 b came out 8.6% high.
 
-- Exposures of a neighbour star could be mixed in (55 Cnc B, 3.1 and 1.6 m/s on two nights). Use `--radius 60`; `next` does so by itself.
+Changed after that test, now the default (`docs/defaults.md`; `--science frozen` switches them off; the default has had no held-out test itself)
+- Exposures of other stars are left out by name, and beyond 60 arcsec; also for the template. `--also NAME` lets a name in.
+- `EXPTIME` is wrong in some headers; `ELAPTIME` is used there. Version 2 is affected too. The middle of an exposure can be off by up to 250 s (about 9 m/s).
+- Every night uses its own flat field, or that of the nearest night. Before, it depended on the cache.
 
 Known problems
-- The night of the pixel flat changes velocities by 1.35 m/s rms on HD 9407. The default rule for choosing it depends on the cache.
-- The night of the template matters as much.
-- The errors of 55 Cnc are too small by a factor of about 1.7; the cause is not known.
+- The night of the template changes night velocities by about 2 m/s, the night of the flat field by 1 to 2 m/s.
+- The errors are slightly too small on average, and 1.7 times too small for 55 Cnc and HD 32147; the cause is not known.
 - The exposure-meter time could not be confirmed with velocities (`docs/midpoint.md`).
 
 ## 2.0.0 (2026-12-22)

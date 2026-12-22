@@ -1,0 +1,4 @@
+2026-12-22T20:33:04Z 10700: 21 scored nights; template 1 (20091231, LSF 2.28 px) d 2.19; template 2 (20220215, S/N 483, LSF 3.84 px) d 2.13; mean of the two 1.92; night velocities differ by 2.06 m/s rms; half-split 1.79 / 1.92
+2026-12-22T20:43:00Z 185144: 17 scored nights; template 1 (20101001, LSF 4.95 px) d 1.72; template 2 (20130703, S/N 522, LSF 2.26 px) d 1.56; mean of the two 1.38; night velocities differ by 2.07 m/s rms; half-split 2.26 / 1.70
+9407: 13 scored nights (from the development log, 2026-12-22T17:31Z and 20:43Z); template 1 (20051122) d 2.78; template 2 (20100825) d 2.16; mean of the two 2.19
+pooled (sum d^2 / sum (N - 1)): template 1 of each star 2.22, mean of the two 1.84

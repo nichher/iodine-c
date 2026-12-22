@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "iodine-c"
-version = "3.0.0.dev0"
+version = "3.0.0"
 description = "Radial velocities of stars from public Keck/HIRES iodine-cell spectra: one command from the archive to velocities, activity indicators and a report"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,7 +24,7 @@ iodine-c = "iodc.cli:main"
 
 [project.urls]
 Source = "https://github.com/nichher/iodine-c"
-DOI = "https://doi.org/10.5281/zenodo.25532595"
+"DOI of version 2.0.0" = "https://doi.org/10.5281/zenodo.25532595"
 
 [tool.setuptools]
 packages = ["iodc", "hires2"]

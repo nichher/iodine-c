@@ -26,7 +26,8 @@ template, fits every night, searches for periods and writes one folder:
 | `chunks.npz`, `result.json`, `plan.json`, `log.txt` | pieces of spectrum, provenance, nights chosen and left out |
 
 Columns: [schema.md](schema.md). Stopped or interrupted? Give the same command again: finished nights are kept.
-A raw frame is deleted when its night is stored (`--keep-raw` keeps it).
+A raw frame is deleted when its night is stored (`--keep-raw` keeps it). Every night needs its own flat field: 10 more frames to fetch per night (about 180 MB),
+and 11 MB kept in the cache (`~/.cache/iodine-c/work/flats_own`, safe to delete when no run is going on).
 
 Name not found? Give the star by hand: `--ra --dec --pmra --pmdec --parallax --rv` (degrees J2000, mas/yr, mas, km/s).
 
@@ -43,14 +44,14 @@ Name not found? Give the star by hand: `--ra --dec --pmra --pmdec --parallax --r
 - `--quiet` prints counts only: no names, dates or velocities. All other output goes to `run.log`. Names are still in the folder names,
   in `batch.csv`, in `run.log` and in the cache folder.
 
-**Neighbour stars.** The default takes every exposure within 108 arcsec, as the frozen rules do. 55 Cnc has a companion star 85 arcsec away that was
-observed too; it moved two nights of 55 Cnc by 3.1 and 1.6 m/s. Use `--radius 60` (true pointings lie within about 50 arcsec). Exposures farther away
-get the flag `check_target`, and different target names are listed in the log.
+**Neighbour stars.** Exposures more than 60 arcsec away, or with the name of another star, are left out. The log lists every name that was
+judged, with the reason. If a good exposure is left out, let its name in: `--also "186408b"`. The rule and its limits: [defaults.md](defaults.md).
 
 ## Which rules
 
-`--science v3.0` (default) uses the rules that were frozen before the test on stars never used in development. `--science next` adds corrections
-found later, not tested on such stars. The list is in `iodc/rules.py`.
+`--science v3.0` (default): the method that was frozen before the test on stars never used in development, with a safer choice of exposures, exposure lengths and
+flat fields. `--science frozen`: exactly the rules of that test; its scores belong to these. `--science next`: further corrections, not
+tested on such stars. What differs, and by how much: [defaults.md](defaults.md). Results made with different rules cannot be mixed in one folder: use another `--out`.
 
 ## What it cannot do
 

@@ -22,6 +22,7 @@ All velocities are barycentric, in m/s. Times are BJD (TDB) of the middle of the
 `chunks.npz`: arrays [night, piece] `velocity`, `weight`, `chi2`, `residual`, `iodine_depth`, `lsf_centre`, `lsf_width`, `lsf_skew`; per piece `offset`,
 `scatter`, `wavelength`, `order`, `pixel`; per night `night`, `bjd_tdb`. The barycentric correction is not in `velocity`: these are shifts against the template.
 
+`plan.json`: exposures chosen; `names_judged`: every target name with its number of exposures, median distance and verdict; `rejected`: what was left out and why.
 `result.json`: rules used (`science`), absolute velocity, error scale, how many nights have which kind of mid-time, checksums, versions.
 `planets.json`: `planets` (period `P`, `K`, `e`, `Tc`, errors, `fap`, `cautions`); **use a planet only if `measured` is true**. `limits`: smallest
 amplitude found in 90% of trials.
