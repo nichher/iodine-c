@@ -1,0 +1,22 @@
+# Runs on GitHub's free runners (no GPU): builds the CPU library and the CUDA source compiled for the CPU,
+# checks both against the versioned reference velocities, then runs the tests that need no extra data.
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy scipy
+      - name: Build (CPU kernel, CUDA source compiled for the CPU, legacy library)
+        run: make all
+      - name: CPU and GPU path give the same velocities (0.1 m/s per chunk, 0.01 m/s per night)
+        run: make check-sync PY=python
+      - name: Tests (those that need real spectra or pyodine are skipped)
+        run: python -I tests/run.py

@@ -1,0 +1,57 @@
+{
+ "_comment": "Settings shared by every backend. Change them here only; tests/check_sync.py stores their hash with the reference outputs.",
+ "_start_grid": {
+  "vel": 0.001,
+  "depth": 1e-06,
+  "w0": 1e-08,
+  "w1": 1e-12,
+  "cont": 0.001,
+  "lsf": 1e-06
+ },
+ "lsf": [
+  "multigauss",
+  [
+   -4.3,
+   -3.8,
+   -2.9,
+   -2.0,
+   -1.1,
+   0.0,
+   1.1,
+   2.0,
+   2.9,
+   3.8,
+   4.3
+  ],
+  [
+   0.55,
+   0.55,
+   0.55,
+   0.55,
+   0.55,
+   0.75,
+   0.55,
+   0.55,
+   0.55,
+   0.55,
+   0.55
+  ]
+ ],
+ "weights": "flat",
+ "chauvenet": true,
+ "osample": 4,
+ "lsf_table": null,
+ "lsf_prior": null,
+ "free_tem": true,
+ "free_iod": true,
+ "wave_quad": false,
+ "cont_quad": false,
+ "wave_smooth_start": true,
+ "nthreads": 0,
+ "bounds": null,
+ "priors": null,
+ "reject": false,
+ "warm": false,
+ "maxiter": 200,
+ "ftol": 1e-09
+}

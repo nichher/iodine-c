@@ -1,0 +1,6 @@
+2026-12-22T10:25:20Z injection K=10 9407 tune (8 nights, NITER 2): slope 0.9515 +- 0.0374, rms of (recovered - injected) 0.57 m/s
+2026-12-22T10:39:23Z injection K=10 9407 tune model=refined (8 nights, NITER 2): slope 1.0023 +- 0.0327, rms of (recovered - injected) 0.44 m/s
+2026-12-22T10:43:36Z injection K=10 10700 tune (12 nights, NITER 2): slope 0.9484 +- 0.0147, rms of (recovered - injected) 0.47 m/s
+55 Cnc tuning nights, iteration 1: slope ours/published 1.0079 +- 0.0378 (n 13, published rms 55.9 m/s)
+55 Cnc tuning nights, iteration 2: slope ours/published 1.0160 +- 0.0236 (n 13, published rms 55.9 m/s)
+55 Cnc tuning nights, iteration 3: slope ours/published 1.0099 +- 0.0211 (n 13, published rms 55.9 m/s)

@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it and the pyodine paper it is based on (see NOTICE)."
+title: "iodine-c: iodine-cell radial velocities in C and CUDA"
+type: software
+version: 2.0.0
+date-released: 2026-12-22
+license: MIT
+repository-code: "https://github.com/nichher/iodine-c"
+authors:
+  - family-names: Hernandez
+    given-names: Nicholas
+    orcid: "https://orcid.org/0009-0006-0642-0016"
+abstract: >-
+  Radial velocities from Keck/HIRES spectra taken through an iodine cell: flux-conserving extraction from raw
+  archive frames, a forward model and chunk fit in C with an equivalent CUDA build, joint template refinement,
+  and tests on standard stars against published velocities. The observation model follows pyodine.
+references:
+  - type: article
+    title: "pyodine: an open, flexible reduction software for iodine-calibrated precise radial velocities"
+    authors:
+      - family-names: Heeren
+        given-names: Paul
+    journal: "Astronomy & Astrophysics"
+    year: 2023
+    volume: 674
+    start: A164

@@ -1,0 +1,154 @@
+2026-12-22T09:03:04Z tune 20050127: pixel flat from 10 frames, median counts 65004 e-, pixel rms 0.0133, expected noise 0.0023
+2026-12-22T09:03:31Z tune 20050127 10700: 3 frames, S/N 594 (v1 431), new/old flux 1.002, min order correlation 0.89, 81 s
+2026-12-22T09:04:29Z tune 20050626: pixel flat from 10 frames, median counts 93053 e-, pixel rms 0.0135, expected noise 0.0020
+2026-12-22T09:04:50Z tune 20050626 75732: 3 frames, S/N 681 (v1 495), new/old flux 1.009, min order correlation 0.98, 79 s
+2026-12-22T09:05:30Z tune 20050820: pixel flat from 10 frames, median counts 63729 e-, pixel rms 0.0137, expected noise 0.0023
+2026-12-22T09:05:47Z tune 20050820 10700: 3 frames, S/N 582 (v1 409), new/old flux 1.011, min order correlation 0.94, 56 s
+2026-12-22T09:06:24Z tune 20051122: pixel flat from 10 frames, median counts 95174 e-, pixel rms 0.0133, expected noise 0.0019
+2026-12-22T09:06:40Z tune 20051122 10700: 3 frames, S/N 624 (v1 464), new/old flux 1.009, min order correlation 0.95, 53 s
+2026-12-22T09:07:21Z tune 20060416: pixel flat from 10 frames, median counts 95693 e-, pixel rms 0.0132, expected noise 0.0019
+2026-12-22T09:07:37Z tune 20060416 75732: 3 frames, S/N 493 (v1 374), new/old flux 1.004, min order correlation 0.96, 57 s
+2026-12-22T09:08:26Z tune 20060716: pixel flat from 10 frames, median counts 85058 e-, pixel rms 0.0132, expected noise 0.0020
+2026-12-22T09:08:44Z tune 20060716 10700: 3 frames, S/N 594 (v1 438), new/old flux 1.004, min order correlation 0.91, 67 s
+2026-12-22T09:09:27Z tune 20061015: pixel flat from 10 frames, median counts 93131 e-, pixel rms 0.0132, expected noise 0.0020
+2026-12-22T09:09:54Z tune 20061015 10700: 3 frames, S/N 452 (v1 421), new/old flux 1.021, min order correlation 0.98, 70 s
+2026-12-22T09:10:56Z tune 20071125: pixel flat from 10 frames, median counts 41420 e-, pixel rms 0.0135, expected noise 0.0029
+2026-12-22T09:11:32Z tune 20071125 10700: 3 frames, S/N 499 (v1 417), new/old flux 1.007, min order correlation 0.92, 24 s
+2026-12-22T09:12:12Z tune 20091206: pixel flat from 10 frames, median counts 43462 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:12:37Z tune 20091206 75732: 3 frames, S/N 372 (v1 347), new/old flux 1.004, min order correlation 0.97, 64 s
+2026-12-22T09:13:01Z tune 20091206 9407: 3 frames, S/N 363 (v1 350), new/old flux 1.009, min order correlation 0.97, 24 s
+2026-12-22T09:13:44Z tune 20091207: pixel flat from 10 frames, median counts 43848 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:14:01Z tune 20091207 10700: 3 frames, S/N 473 (v1 360), new/old flux 1.004, min order correlation 0.88, 61 s
+2026-12-22T09:14:43Z tune 20091222: pixel flat from 10 frames, median counts 44031 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:15:01Z tune 20091222 75732: 3 frames, S/N 378 (v1 361), new/old flux 1.004, min order correlation 0.97, 59 s
+2026-12-22T09:15:20Z tune 20091222 9407: 3 frames, S/N 364 (v1 350), new/old flux 1.007, min order correlation 0.97, 19 s
+2026-12-22T09:16:09Z tune 20091223: pixel flat from 10 frames, median counts 44306 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:16:34Z tune 20091223 10700: 3 frames, S/N 414 (v1 389), new/old flux 1.010, min order correlation 0.98, 74 s
+2026-12-22T09:16:44Z FAILED tune 75732 20091224: RuntimeError('20091224: only 1 flats')
+2026-12-22T09:16:44Z FAILED tune 9407 20091224: RuntimeError('20091224: only 1 flats')
+2026-12-22T09:17:23Z tune 20091231: pixel flat from 10 frames, median counts 44518 e-, pixel rms 0.0134, expected noise 0.0028
+2026-12-22T09:17:43Z tune 20091231 75732: 3 frames, S/N 381 (v1 337), new/old flux 1.004, min order correlation 0.95, 59 s
+2026-12-22T09:18:04Z tune 20091231 10700: 4 frames, S/N 496 (v1 448), new/old flux 1.009, min order correlation 0.94, 21 s
+2026-12-22T09:18:20Z tune 20091231 185144: 3 frames, S/N 383 (v1 361), new/old flux 1.017, min order correlation 0.95, 16 s
+2026-12-22T09:19:02Z tune 20100102: pixel flat from 10 frames, median counts 44446 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:19:15Z tune 20100102 9407: 3 frames, S/N 364 (v1 352), new/old flux 1.028, min order correlation 0.95, 55 s
+2026-12-22T09:20:00Z tune 20100204: pixel flat from 10 frames, median counts 49993 e-, pixel rms 0.0134, expected noise 0.0026
+2026-12-22T09:20:21Z tune 20100204 75732: 3 frames, S/N 380 (v1 366), new/old flux 1.005, min order correlation 0.97, 65 s
+2026-12-22T09:20:36Z tune 20100204 10700: 3 frames, S/N 412 (v1 378), new/old flux 1.048, min order correlation 0.94, 16 s
+2026-12-22T09:21:16Z tune 20100228: pixel flat from 10 frames, median counts 50154 e-, pixel rms 0.0134, expected noise 0.0026
+2026-12-22T09:21:33Z tune 20100228 9407: 3 frames, S/N 375 (v1 345), new/old flux 1.002, min order correlation 0.98, 57 s
+2026-12-22T09:22:12Z tune 20100301: pixel flat from 10 frames, median counts 50465 e-, pixel rms 0.0134, expected noise 0.0026
+2026-12-22T09:22:29Z tune 20100301 75732: 3 frames, S/N 384 (v1 335), new/old flux 1.004, min order correlation 0.96, 56 s
+2026-12-22T09:23:15Z tune 20100329: pixel flat from 10 frames, median counts 50249 e-, pixel rms 0.0134, expected noise 0.0026
+2026-12-22T09:23:36Z tune 20100329 75732: 3 frames, S/N 272 (v1 268), new/old flux 1.013, min order correlation 0.97, 67 s
+2026-12-22T09:23:52Z tune 20100329 185144: 3 frames, S/N 385 (v1 364), new/old flux 1.022, min order correlation 0.96, 16 s
+2026-12-22T09:24:28Z tune 20071125: pixel flat from 10 frames, median counts 41420 e-, pixel rms 0.0135, expected noise 0.0029
+2026-12-22T09:24:47Z tune 20071125 10700: 3 frames, S/N 499 (v1 417), new/old flux 1.007, min order correlation 0.92, 48 s
+2026-12-22T09:25:18Z tune 20091206: pixel flat from 10 frames, median counts 43462 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:25:34Z tune 20091206 75732: 3 frames, S/N 372 (v1 347), new/old flux 1.004, min order correlation 0.97, 46 s
+2026-12-22T09:25:49Z tune 20091206 9407: 3 frames, S/N 363 (v1 350), new/old flux 1.009, min order correlation 0.97, 16 s
+2026-12-22T09:26:17Z tune 20091207: pixel flat from 10 frames, median counts 43848 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:26:33Z tune 20091207 10700: 3 frames, S/N 473 (v1 360), new/old flux 1.004, min order correlation 0.88, 43 s
+2026-12-22T09:27:00Z tune 20091222: pixel flat from 10 frames, median counts 44031 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:27:15Z tune 20091222 75732: 3 frames, S/N 378 (v1 361), new/old flux 1.004, min order correlation 0.97, 43 s
+2026-12-22T09:27:32Z tune 20091222 9407: 3 frames, S/N 364 (v1 350), new/old flux 1.007, min order correlation 0.97, 16 s
+2026-12-22T09:27:59Z tune 20091223: pixel flat from 10 frames, median counts 44306 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:28:20Z tune 20091223 10700: 3 frames, S/N 414 (v1 389), new/old flux 1.010, min order correlation 0.98, 49 s
+2026-12-22T09:28:20Z tune 20091224: only 1 matching flats; pixel flat borrowed from the previous processed night
+2026-12-22T09:28:36Z tune 20091224 75732: 3 frames, S/N 379 (v1 330), new/old flux 1.006, min order correlation 0.94, 16 s
+2026-12-22T09:28:54Z tune 20091224 9407: 3 frames, S/N 366 (v1 331), new/old flux 1.004, min order correlation 0.94, 17 s
+2026-12-22T09:29:26Z tune 20091231: pixel flat from 10 frames, median counts 44518 e-, pixel rms 0.0134, expected noise 0.0028
+2026-12-22T09:29:41Z tune 20091231 75732: 3 frames, S/N 381 (v1 337), new/old flux 1.004, min order correlation 0.95, 47 s
+2026-12-22T09:30:01Z tune 20091231 10700: 4 frames, S/N 496 (v1 448), new/old flux 1.009, min order correlation 0.94, 20 s
+2026-12-22T09:30:21Z tune 20091231 185144: 3 frames, S/N 383 (v1 361), new/old flux 1.017, min order correlation 0.95, 20 s
+2026-12-22T09:30:49Z tune 20100102: pixel flat from 10 frames, median counts 44446 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:31:02Z tune 20100102 9407: 3 frames, S/N 364 (v1 352), new/old flux 1.028, min order correlation 0.95, 41 s
+2026-12-22T09:31:30Z tune 20100204: pixel flat from 10 frames, median counts 49993 e-, pixel rms 0.0134, expected noise 0.0026
+2026-12-22T09:31:47Z tune 20100204 75732: 3 frames, S/N 380 (v1 366), new/old flux 1.005, min order correlation 0.97, 45 s
+2026-12-22T09:32:01Z tune 20100204 10700: 3 frames, S/N 412 (v1 378), new/old flux 1.048, min order correlation 0.94, 14 s
+2026-12-22T09:32:27Z tune 20100228: pixel flat from 10 frames, median counts 50154 e-, pixel rms 0.0134, expected noise 0.0026
+2026-12-22T09:32:40Z tune 20100228 9407: 3 frames, S/N 375 (v1 345), new/old flux 1.002, min order correlation 0.98, 39 s
+2026-12-22T09:33:14Z tune 20100301: pixel flat from 10 frames, median counts 50465 e-, pixel rms 0.0134, expected noise 0.0026
+2026-12-22T09:33:30Z tune 20100301 75732: 3 frames, S/N 384 (v1 335), new/old flux 1.004, min order correlation 0.96, 49 s
+2026-12-22T09:34:01Z tune 20100329: pixel flat from 10 frames, median counts 50249 e-, pixel rms 0.0134, expected noise 0.0026
+2026-12-22T09:34:16Z tune 20100329 75732: 3 frames, S/N 272 (v1 268), new/old flux 1.013, min order correlation 0.97, 46 s
+2026-12-22T09:34:31Z tune 20100329 185144: 3 frames, S/N 385 (v1 364), new/old flux 1.022, min order correlation 0.96, 15 s
+2026-12-22T09:35:12Z tune 20100925: pixel flat from 10 frames, median counts 44537 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:35:28Z tune 20100925 9407: 3 frames, S/N 373 (v1 346), new/old flux 1.003, min order correlation 0.97, 56 s
+2026-12-22T09:36:14Z tune 20100926: pixel flat from 10 frames, median counts 44764 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:36:35Z tune 20100926 75732: 3 frames, S/N 363 (v1 346), new/old flux 1.034, min order correlation 0.95, 67 s
+2026-12-22T09:36:54Z tune 20100926 185144: 3 frames, S/N 398 (v1 356), new/old flux 1.009, min order correlation 0.94, 19 s
+2026-12-22T09:37:37Z tune 20100927: pixel flat from 10 frames, median counts 44762 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:37:52Z tune 20100927 9407: 3 frames, S/N 370 (v1 362), new/old flux 1.011, min order correlation 0.94, 57 s
+2026-12-22T09:38:32Z tune 20100928: pixel flat from 10 frames, median counts 44102 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:38:46Z tune 20100928 75732: 3 frames, S/N 383 (v1 327), new/old flux 1.004, min order correlation 0.96, 54 s
+2026-12-22T09:39:01Z tune 20100928 185144: 3 frames, S/N 406 (v1 359), new/old flux 1.007, min order correlation 0.96, 15 s
+2026-12-22T09:39:40Z tune 20100929: pixel flat from 10 frames, median counts 44547 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:39:54Z tune 20100929 9407: 3 frames, S/N 371 (v1 333), new/old flux 1.003, min order correlation 0.96, 54 s
+2026-12-22T09:40:37Z tune 20100930: pixel flat from 10 frames, median counts 44711 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:40:55Z tune 20100930 10700: 3 frames, S/N 447 (v1 391), new/old flux 1.006, min order correlation 0.97, 61 s
+2026-12-22T09:41:34Z tune 20101031: pixel flat from 10 frames, median counts 43846 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:41:49Z tune 20101031 10700: 3 frames, S/N 450 (v1 390), new/old flux 1.003, min order correlation 0.95, 53 s
+2026-12-22T09:42:50Z tune 20110219: pixel flat from 10 frames, median counts 42994 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:43:03Z tune 20110219 75732: 3 frames, S/N 385 (v1 357), new/old flux 1.003, min order correlation 0.97, 75 s
+2026-12-22T09:43:40Z tune 20110416: pixel flat from 10 frames, median counts 42334 e-, pixel rms 0.0135, expected noise 0.0029
+2026-12-22T09:43:55Z tune 20110416 185144: 3 frames, S/N 407 (v1 349), new/old flux 1.004, min order correlation 0.95, 52 s
+2026-12-22T09:44:05Z tune 20110420: only 1 matching flats; pixel flat borrowed from the previous processed night
+2026-12-22T09:44:19Z tune 20110420 185144: 3 frames, S/N 393 (v1 361), new/old flux 1.014, min order correlation 0.93, 14 s
+2026-12-22T09:44:57Z tune 20110522: pixel flat from 10 frames, median counts 43021 e-, pixel rms 0.0135, expected noise 0.0029
+2026-12-22T09:45:12Z tune 20110522 185144: 3 frames, S/N 371 (v1 348), new/old flux 1.037, min order correlation 0.97, 53 s
+2026-12-22T09:45:54Z tune 20110524: pixel flat from 10 frames, median counts 42866 e-, pixel rms 0.0135, expected noise 0.0029
+2026-12-22T09:46:10Z tune 20110524 185144: 3 frames, S/N 395 (v1 333), new/old flux 1.006, min order correlation 0.92, 58 s
+2026-12-22T09:46:47Z tune 20110906: pixel flat from 10 frames, median counts 44662 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:47:06Z tune 20110906 185144: 3 frames, S/N 402 (v1 346), new/old flux 1.005, min order correlation 0.93, 56 s
+2026-12-22T09:47:45Z tune 20111208: pixel flat from 10 frames, median counts 44843 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:48:00Z tune 20111208 75732: 3 frames, S/N 385 (v1 341), new/old flux 1.005, min order correlation 0.94, 54 s
+2026-12-22T09:49:00Z tune 20120526: pixel flat from 10 frames, median counts 40690 e-, pixel rms 0.0135, expected noise 0.0029
+2026-12-22T09:49:21Z tune 20120526 185144: 3 frames, S/N 341 (v1 251), new/old flux 1.428, min order correlation 0.90, 58 s
+2026-12-22T09:50:02Z tune 20130126: pixel flat from 10 frames, median counts 43104 e-, pixel rms 0.0136, expected noise 0.0028
+2026-12-22T09:50:17Z tune 20130126 75732: 3 frames, S/N 394 (v1 362), new/old flux 1.005, min order correlation 0.97, 56 s
+2026-12-22T09:50:59Z tune 20130220: pixel flat from 10 frames, median counts 43569 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T09:51:19Z tune 20130220 75732: 3 frames, S/N 387 (v1 362), new/old flux 1.005, min order correlation 0.97, 62 s
+2026-12-22T09:52:03Z sealed 20050629: pixel flat from 10 frames, median counts 94145 e-, pixel rms 0.0135, expected noise 0.0019
+2026-12-22T09:52:19Z FAILED sealed 10700 20050629: RuntimeError('20050629 10700: order identification failed (correlation 0.53)')
+2026-12-22T09:53:09Z sealed 20051119: pixel flat from 10 frames, median counts 96804 e-, pixel rms 0.0132, expected noise 0.0019
+2026-12-22T09:53:37Z sealed 20051119 75732: 3 frames, S/N 553 (v1 391), new/old flux 1.003, min order correlation 0.93, 77 s
+2026-12-22T09:53:56Z FAILED sealed 10700 20051119: RuntimeError('20051119 10700: order identification failed (correlation 0.33)')
+2026-12-22T09:53:56Z STOP: disk below 3.03 GB
+2026-12-22T09:53:56Z ALL DONE
+2026-12-22T10:12:16Z sealed 20051220: pixel flat from 10 frames, median counts 97343 e-, pixel rms 0.0132, expected noise 0.0019
+2026-12-22T10:12:44Z FAILED sealed 10700 20051220: RuntimeError('20051220 10700: order identification failed (correlation 0.47)')
+2026-12-22T10:13:56Z sealed 20060903: pixel flat from 10 frames, median counts 102818 e-, pixel rms 0.0131, expected noise 0.0019
+2026-12-22T10:14:32Z FAILED sealed 10700 20060903: RuntimeError('20060903 10700: order identification failed (correlation 0.49)')
+2026-12-22T10:15:41Z sealed 20071023: pixel flat from 10 frames, median counts 37758 e-, pixel rms 0.0135, expected noise 0.0030
+2026-12-22T10:16:20Z sealed 20071023 10700: 3 frames, S/N 540 (v1 442), new/old flux 1.007, min order correlation 0.94, 108 s
+2026-12-22T10:17:48Z sealed 20080125: pixel flat from 10 frames, median counts 42004 e-, pixel rms 0.0135, expected noise 0.0029
+2026-12-22T10:18:04Z sealed 20080125 75732: 1 frames, S/N 270 (v1 202), new/old flux 1.005, min order correlation 0.90, 104 s
+2026-12-22T10:19:09Z sealed 20091206: pixel flat from 10 frames, median counts 43462 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T10:19:51Z sealed 20091206 10700: 3 frames, S/N 430 (v1 358), new/old flux 1.004, min order correlation 0.89, 106 s
+2026-12-22T10:22:45Z sealed 20050629: pixel flat from 10 frames, median counts 94145 e-, pixel rms 0.0135, expected noise 0.0019
+2026-12-22T10:23:46Z sealed 20050629 10700: FRAME RULE: dropped ['HI.20050629.54681'] (correlation [np.float64(0.53)]); kept 2; JD 2453551.13348 -> 2453551.13377, BVC 26436.6 -> 26436.0
+2026-12-22T10:23:46Z sealed 20050629 10700: 2 frames, S/N 475 (v1 412), new/old flux 0.658, min order correlation 0.91, 147 s
+2026-12-22T10:25:02Z sealed 20051119: pixel flat from 10 frames, median counts 96804 e-, pixel rms 0.0132, expected noise 0.0019
+2026-12-22T10:25:50Z sealed 20051119 10700: FRAME RULE: dropped ['HI.20051119.29571'] (correlation [np.float64(0.33)]); kept 2; JD 2453693.84173 -> 2453693.84137, BVC -17528.0 -> -17526.9
+2026-12-22T10:25:50Z sealed 20051119 10700: 2 frames, S/N 476 (v1 435), new/old flux 0.595, min order correlation 0.91, 124 s
+2026-12-22T10:27:12Z sealed 20051220: pixel flat from 10 frames, median counts 97343 e-, pixel rms 0.0132, expected noise 0.0019
+2026-12-22T10:28:20Z sealed 20051220 10700: FRAME RULE: dropped ['HI.20051220.24369'] (correlation [np.float64(0.47)]); kept 2; JD 2453724.78203 -> 2453724.78201, BVC -26004.0 -> -26003.9
+2026-12-22T10:28:20Z sealed 20051220 10700: 2 frames, S/N 481 (v1 430), new/old flux 0.635, min order correlation 0.92, 150 s
+2026-12-22T10:29:37Z sealed 20060903: pixel flat from 10 frames, median counts 102818 e-, pixel rms 0.0131, expected noise 0.0019
+2026-12-22T10:30:29Z FAILED sealed 10700 20060903: RuntimeError('20060903 10700: order identification failed in every frame (correlation 0.77)')
+2026-12-22T10:31:43Z sealed 20091207: pixel flat from 10 frames, median counts 43848 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T10:32:48Z sealed 20091207 75732: 3 frames, S/N 376 (v1 339), new/old flux 1.005, min order correlation 0.98, 139 s
+2026-12-22T10:33:49Z sealed 20091207 9407: 3 frames, S/N 363 (v1 337), new/old flux 1.007, min order correlation 0.97, 61 s
+2026-12-22T10:35:19Z sealed 20091222: pixel flat from 10 frames, median counts 44031 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T10:36:33Z sealed 20091222 10700: 3 frames, S/N 406 (v1 387), new/old flux 1.025, min order correlation 0.88, 165 s
+2026-12-22T10:38:05Z sealed 20091223: pixel flat from 10 frames, median counts 44306 e-, pixel rms 0.0135, expected noise 0.0028
+2026-12-22T10:39:11Z sealed 20091223 75732: 3 frames, S/N 305 (v1 292), new/old flux 1.003, min order correlation 0.98, 157 s
+2026-12-22T10:40:08Z sealed 20091223 9407: 3 frames, S/N 371 (v1 351), new/old flux 1.003, min order correlation 0.98, 57 s
+2026-12-22T10:40:08Z sealed 20091224: only 1 matching flats; pixel flat borrowed from the previous processed night
+2026-12-22T10:41:02Z sealed 20091224 10700: 3 frames, S/N 417 (v1 332), new/old flux 1.006, min order correlation 0.86, 54 s
+2026-12-22T10:42:33Z sealed 20091226: pixel flat from 10 frames, median counts 43464 e-, pixel rms 0.0134, expected noise 0.0028
+2026-12-22T10:43:29Z sealed 20091226 75732: 3 frames, S/N 383 (v1 332), new/old flux 1.004, min order correlation 0.93, 146 s
+2026-12-22T10:51:14Z sealed 20091231: pixel flat from 10 frames, median counts 44518 e-, pixel rms 0.0134, expected noise 0.0028
+2026-12-22T10:52:13Z sealed 20091231 9407: 3 frames, S/N 366 (v1 341), new/old flux 1.005, min order correlation 0.96, 147 s
+2026-12-22T10:53:23Z sealed 20100102: pixel flat from 10 frames, median counts 44446 e-, pixel rms 0.0135, expected noise 0.0028
