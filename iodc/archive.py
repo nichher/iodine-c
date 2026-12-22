@@ -163,10 +163,16 @@ def flats(listing, frame, n=10):
     r = max(runs, key=len); a = max(0, len(r) // 2 - n // 2); return r[a:a + n]
 
 
+def _complete(path):
+    """A whole FITS file consists of blocks of 2880 bytes and starts with SIMPLE. (A frame that is cut short elsewhere fails when it is read.)"""
+    n = os.path.getsize(path)
+    with open(path, 'rb') as f: return n > 1e6 and n % 2880 == 0 and f.read(6) == b'SIMPLE'
+
+
 def download(row, folder):
-    """Fetch one raw frame; returns the path. The file appears only when complete."""
+    """The path of one raw frame, <KOAID>.fits. Fetched only if it is not already in the folder; the file appears only when complete."""
     path = os.path.join(folder, row['koaid'] + '.fits')
-    if os.path.exists(path): return path
+    if os.path.exists(path) and _complete(path): return path
     os.makedirs(folder, exist_ok=True); d = _get(GET + urllib.parse.quote(row['filehand']), timeout=300)
     if d[:6] != b'SIMPLE': raise ArchiveError(f"{row['koaid']}: KOA did not return a FITS file: {d[:150].decode('ascii', 'replace')}")
     with open(path + '.part', 'wb') as f: f.write(d)

@@ -1,11 +1,11 @@
-"""One star-night from the archive to spectra on disk. Raw frames are deleted as soon as they have been read.
+"""One star-night from the archive to spectra on disk. Raw frames are deleted as soon as their night is stored.
 
 Output per group of exposures (exposures more than 30 minutes apart are kept apart): nights/<UT date>_<n>.npz with
   flux, err [exposure, 16, 4076] (e-) of the exposures that are used, coef [exposure, 5] (their wavelength scale: hires.dispersion),
   ids, frames (JSON: times, quality numbers and flags of every exposure, used or not),
   act_flux, act_err, act_wave [exposure, 4, ...] (H-alpha and Ca II orders), act_order, act_jd, act_bvc, act_saturated.
 load() adds the exposures up, or returns them one by one."""
-import hashlib, json, os, shutil
+import hashlib, json, os
 import numpy as np
 from . import archive, flags, hires
 
@@ -18,13 +18,17 @@ def _day(d):
     return datetime.date(int(d[:4]), int(d[4:6]), int(d[6:8])).toordinal()
 
 
-def _raw(work, star): return os.path.join(work, 'raw', archive.key(star['name']))
+def discard(raw, rows):
+    """Delete the raw frames of these exposures, and nothing else in the folder."""
+    for r in rows:
+        try: os.remove(os.path.join(raw, r['koaid'] + '.fits'))
+        except FileNotFoundError: pass
 
 
 def flat_file(work, date): return os.path.join(work, 'flats', f'flat_{date}.npy')
 
 
-def pixel_flat(date, frame, work, cache, log, max_days=FLAT_DAYS, n=10):
+def pixel_flat(date, frame, work, cache, log, max_days=FLAT_DAYS, n=10, raw=None, keep_raw=False):
     """Date of the stored pixel-to-pixel response to use for a night: one close in time, else made from up to n quartz frames of the night."""
     from hires2 import extract2 as E
     import fcntl
@@ -37,19 +41,23 @@ def pixel_flat(date, frame, work, cache, log, max_days=FLAT_DAYS, n=10):
             if have and have[0][0] <= 2 * 365: log(f'{date}: no matching flats; using the flat of {have[0][1]}'); return have[0][1]
             raise hires.FrameError(f'only {len(rows)} matching flat frames this night and no other flat within two years')
         imgs = 0
-        for r in rows: p = archive.download(r, os.path.join(work, 'raw', 'flats')); imgs = imgs + hires.read(p)[0].astype(np.float32).astype(float); os.remove(p)
+        for r in rows:
+            imgs = imgs + hires.read(archive.download(r, raw or os.path.join(work, 'raw')))[0].astype(np.float32).astype(float)
+            if not keep_raw: discard(raw or os.path.join(work, 'raw'), [r])
         pf, _ = E.pixel_flat([imgs]); np.save(os.path.join(d, 'tmp.npy'), pf.astype(np.float32)); os.replace(os.path.join(d, 'tmp.npy'), flat_file(work, date))
         log(f'{date}: pixel flat from {len(rows)} quartz frames, pixel scatter {np.std(pf[pf != 1]):.4f}'); return date
 
 
-def _frame(row, pf, work, star, atlas, like, activity, keep_raw):
+def _frame(row, pf, raw, star, atlas, like, activity):
     from astropy.io import fits
-    p = archive.download(row, _raw(work, star))
-    try:
-        h = fits.getheader(p, 0); hires.check(h); jd, bvc, _ = hires.times(h, star, False, row['koaid']); jdf, _, how = hires.times(h, star, True); sha = hashlib.sha256(open(p, 'rb').read()).hexdigest(); x = hires.extract(p, pf, atlas, like, activity)
-    finally:
-        if not keep_raw: os.remove(p)
-    x.update(koaid=row['koaid'], jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=float(h.get('EXPTIME', 0)), airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
+    there = os.path.exists(os.path.join(raw, row['koaid'] + '.fits')); p = archive.download(row, raw)
+    def use(): h = fits.getheader(p, 0); hires.check(h); jd, bvc, _ = hires.times(h, star, False, row['koaid']); jdf, _, how = hires.times(h, star, True); return h, jd, bvc, jdf, how, hires.extract(p, pf, atlas, like, activity)
+    try: h, jd, bvc, jdf, how, x = use()
+    except (OSError, TypeError, ValueError) as e:
+        if not there or getattr(e, 'errno', None): raise
+        discard(raw, [row]); archive.download(row, raw); h, jd, bvc, jdf, how, x = use()      # a damaged file that was already in the folder: fetch it once more
+    with open(p, 'rb') as f: sha = hashlib.file_digest(f, 'sha256').hexdigest()
+    x.update(koaid=row['koaid'], jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=hires.exposure_length(h), exm=archive.num(h.get('EXM0FWMP')) if archive.num(h.get('EXM0SSUM'), 0) > 0 else None, airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
              progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, **hires.sky(jd, star)); return x
 
 
@@ -62,7 +70,7 @@ def attempt(*a):
         return str(e)[:200]
 
 
-QUALITY = ('koaid', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'lost_orders', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
+QUALITY = ('koaid', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'exm', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'lost_orders', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
 
 
 def _json(x): return {k: (round(v, 6) if isinstance(v, float) and not k.startswith('jd') else v) for k, v in x.items()}
@@ -119,8 +127,3 @@ def load(path, per_exposure=False, midpoint='flux'):
     F, S = z['flux'].astype(float), z['err'].astype(float); W = [hires.dispersion(c, F.shape[2]) for c in z['coef']]
     if per_exposure: return [obs(F[i], S[i], W[i], [i], f'_{i}') for i in range(len(F))]
     return [obs(F.sum(0), np.sqrt((S ** 2).sum(0)), np.average(W, axis=0, weights=[Q[k]['light'] for k in ids]), range(len(F)), '')]
-
-
-def clean(work, star):
-    """Raw frames left by an interrupted run."""
-    shutil.rmtree(_raw(work, star), ignore_errors=True)

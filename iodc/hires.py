@@ -154,13 +154,29 @@ def _side_background(im, cen, lo=5.5, hi=8.5):
 MAX_OFF = 0.3      # an exposure-meter midpoint further than this share of the exposure from its middle is not believed
 
 
+def exposure_length(h0):
+    """Length of the exposure in seconds. The card EXPTIME is wrong in about 3% of the frames (0.66 s for an exposure of 329 s, when the exposure
+    meter ended it), so it is used only if it fits the start and end stamps; otherwise ELAPTIME, if that one fits."""
+    import datetime
+    t = float(h0['EXPTIME'])
+    try: span = (datetime.datetime.fromisoformat(h0['DATE_END']) - datetime.datetime.fromisoformat(h0['DATE_BEG'])).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        try: span = float(h0['ELAPTIME'])
+        except (KeyError, TypeError, ValueError): return t
+    if abs(t - span) <= 4: return t
+    try: e = float(h0['ELAPTIME'])
+    except (KeyError, TypeError, ValueError): e = np.nan
+    if abs(e - span) <= 4: return e
+    raise FrameError(f"the header does not say how long the exposure was (EXPTIME {t:g} s, ELAPTIME {e:g} s, end minus start {span:g} s)")
+
+
 def midpoint(h0, exposure_meter=True):
     """Seconds from the start of the exposure to its middle, and how it was found:
       flux-weighted      exposure meter, header card EXM0FWMP (whole seconds from the start, rounded down, so half a second is added)
       geometric          half the exposure time: no exposure meter reading, or not asked for
       geometric-refused  half the exposure time, because the reading lies outside the exposure or more than 30% of it from the middle
     That the card counts seconds from the start is tested in docs/midpoint.md."""
-    t = float(h0['EXPTIME'])
+    t = exposure_length(h0)
     if not exposure_meter: return 0.5 * t, 'geometric'
     try: m, n = float(h0['EXM0FWMP']), float(h0['EXM0SSUM'])
     except (KeyError, TypeError, ValueError): return 0.5 * t, 'geometric'

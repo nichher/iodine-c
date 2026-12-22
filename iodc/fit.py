@@ -90,9 +90,10 @@ def spread(V, off):
 
 def velocities(R, O, tem, star):
     """Night velocities with errors. err_ms = formal error scaled so that its median equals the scatter between random halves of the pieces."""
+    from .stages import Unusable
     V = np.array([r['vel'] - r['dv'] for r in R]); dv = np.array([r['dv'] for r in R]); n = np.isfinite(V).sum(1); ok = n >= np.ceil(MIN_SHARE * V.shape[1])
-    if ok.sum() < 1: raise RuntimeError('no night has enough usable pieces of spectrum')
-    if ok.sum() < 3: raise RuntimeError(f'{ok.sum()} usable nights: at least 3 are needed to combine the pieces of spectrum')
+    if ok.sum() < 1: raise Unusable('no night has enough usable pieces of spectrum')
+    if ok.sum() < 3: raise Unusable(f'{ok.sum()} usable nights: at least 3 are needed to combine the pieces of spectrum')
     sp = np.full(len(R), np.nan); sp[ok] = spread(V[ok], combine.chunk_series(V[ok], None)[2]); torn = ok & (sp > MAX_SPREAD * np.nanmedian(sp))      # e.g. an exposure cut short: it would spoil the errors of all others
     if (ok & ~torn).sum() >= 3: ok &= ~torn
     else: torn[:] = False

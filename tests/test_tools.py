@@ -23,6 +23,11 @@ class Frames(unittest.TestCase):
         for none in (dict(EXPTIME=100), dict(EXPTIME=100, EXM0FWMP=61, EXM0SSUM=0)): self.assertEqual(hires.midpoint(none), (50.0, 'geometric'))
         for bad in (0, 5, 95, 130, -3): self.assertEqual(hires.midpoint(dict(EXPTIME=100, EXM0FWMP=bad, EXM0SSUM=5000)), (50.0, 'geometric-refused'))
 
+    def test_wrong_exposure_time_in_the_header(self):
+        from iodc import hires
+        h = dict(EXPTIME=0.6576, ELAPTIME=329, DATE_BEG='2007-12-19T11:58:27', DATE_END='2007-12-19T12:03:58'); self.assertEqual(hires.exposure_length(h), 329); self.assertEqual(hires.midpoint(h), (164.5, 'geometric')); self.assertEqual(hires.exposure_length(dict(h, EXPTIME=330.2)), 330.2); self.assertEqual(hires.exposure_length(dict(EXPTIME=10.0)), 10.0)
+        with self.assertRaises(hires.FrameError): hires.exposure_length(dict(h, ELAPTIME=20))
+
     def test_clock_disagreement_is_an_error(self):
         from iodc import hires
         h = {'DATE_BEG': '2010-09-28T10:20:19', 'EXPTIME': 27.0}; hires.times(h, STAR, False, 'HI.20100928.37218')

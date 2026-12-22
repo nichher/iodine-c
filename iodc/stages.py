@@ -13,15 +13,19 @@ SCHEMA = '3.0'
 FRAME_MB, FLAT_FRAMES, SEC_FRAME, SEC_FIT = 17.7, 10, 4.5, 2.3      # raw file size; seconds per exposure besides download; CPU seconds per night and fitting pass
 
 
+class Unusable(RuntimeError):
+    """The archive does not hold what this method needs for this star. Not a fault, and trying again does not help."""
+
+
 class Star:
     """Paths of one star's folder, the shared cache, and a log that goes to the screen and to log.txt."""
 
-    def __init__(self, name, out='.', cache=None, star_file=None, quiet=False):
+    def __init__(self, name, out='.', cache=None, star_file=None, quiet=False, raw=None):
         self.cache = cache or os.path.join(os.environ.get('IODC_CACHE', os.path.join(os.path.expanduser('~'), '.cache', 'iodine-c'))); os.makedirs(self.cache, exist_ok=True); self.quiet = quiet
         self.info = json.load(open(star_file)) if star_file else archive.resolve(name, self.cache); self.info.setdefault('name', name); self.info.setdefault('aliases', [name])
         miss = [k for k in ('ra', 'dec', 'pmra', 'pmdec', 'parallax', 'rv0') if k not in self.info]
         if miss: raise ValueError(f'the star file lacks {", ".join(miss)}')
-        self.dir = os.path.join(out, archive.key(self.info['name'])); os.makedirs(self.dir, exist_ok=True)
+        self.dir = os.path.join(out, archive.key(self.info['name'])); self.raw = os.path.expanduser(raw) if raw else os.path.join(self.cache, 'work', 'raw', archive.key(self.info['name'])); os.makedirs(self.dir, exist_ok=True)
 
     def path(self, *a): return os.path.join(self.dir, *a)
 
@@ -49,7 +53,9 @@ def find(S, max_nights=None, start=None, end=None, dates=None):
     if start: N = [d for d in N if d >= start]
     if end: N = [d for d in N if d <= end]
     if max_nights and len(N) > max_nights: N = [N[i] for i in sorted({int(round(k)) for k in np.linspace(0, len(N) - 1, max_nights)})]      # spread evenly over the time span
-    P = dict(star=S.info, nights={d: L['iodine'][d] for d in N}, nights_public=len(L['iodine']), template_nights=L['template'], rejected=L['rejected'], made=time.strftime('%FT%TZ', time.gmtime()))
+    names = sorted({r['targname'] for d in N for r in L['iodine'][d]})
+    if len(names) > 1: S.log(f"these exposures carry several target names: {', '.join(names)}. If one of them is another star, choose the nights with --nights")
+    P = dict(star=S.info, target_names=names, nights={d: L['iodine'][d] for d in N}, nights_public=len(L['iodine']), template_nights=L['template'], rejected=L['rejected'], made=time.strftime('%FT%TZ', time.gmtime()))
     json.dump(P, open(S.path('plan.json'), 'w'), indent=1); return P
 
 
@@ -69,20 +75,22 @@ def estimate(S, P, cores=1, mbps=2.5, niter=2, njobs=1):
 
 
 # ---------------------------------------------------------------- extract
-def extract(S, P, keep_raw=False, min_free_gb=1.0, activity=True, njobs=1):
+def extract(S, P, keep_raw=False, min_free_gb=1.0, activity=True, njobs=1, max_raw_gb=None):
     """All nights of the plan that are not done yet. The flats come first, in the order of the dates, so the choice of the flat (and with it every
-    number) does not depend on the number of jobs. Raw frames are deleted as soon as they are extracted."""
+    number) does not depend on the number of jobs. Raw frames, also those that were in the raw folder
+    before, are deleted when their night is stored. max_raw_gb: about how much of them may wait on the disk at one time."""
     atlas(S.cache); work = os.path.join(S.cache, 'work'); out = S.path('nights'); flat = {}
     todo = [(d, sorted(rows, key=lambda r: r['koaid'])) for d, rows in sorted(P['nights'].items()) if not nights.is_done(out, d)]
     def room(d):
         if shutil.disk_usage(S.dir).free < min_free_gb * 1e9: raise RuntimeError(f'less than {min_free_gb} GB free on the disk: stopped before {d}. Free some space and run the same command again.')
     for d, rows in todo:
         room(d)
-        try: flat[d] = nights.pixel_flat(d, rows[0], work, S.cache, S.log)
-        except hires.FrameError as e: S.log(f'{d}: night left out: {e}'); nights.give_up(out, d, rows, str(e))
-    todo = [x for x in todo if x[0] in flat]; X = jobs.frames(((r, nights.flat_file(work, flat[d]), work, S.info, atlas_file(S.cache), None, activity, keep_raw) for d, rows in todo for r in rows), njobs)
-    for i, (d, rows) in enumerate(todo): room(d); S.log(f'night {i + 1} of {len(todo)}: {d}, {len(rows)} exposures'); nights.finish(S.info, d, rows, [next(X) for _ in rows], out, flat[d], S.log)
-    if not keep_raw: nights.clean(work, S.info)
+        try: flat[d] = nights.pixel_flat(d, rows[0], work, S.cache, S.log, raw=S.raw, keep_raw=keep_raw)
+        except hires.FrameError as e: S.log(f'{d}: night left out: {e}'); nights.give_up(out, d, rows, str(e)); keep_raw or nights.discard(S.raw, rows)
+    todo = [x for x in todo if x[0] in flat]; X = jobs.frames(((r, nights.flat_file(work, flat[d]), S.raw, S.info, atlas_file(S.cache), None, activity) for d, rows in todo for r in rows), njobs, max(1, int(max_raw_gb * 1000 / FRAME_MB)) if max_raw_gb else None)
+    for i, (d, rows) in enumerate(todo):
+        room(d); S.log(f'night {i + 1} of {len(todo)}: {d}, {len(rows)} exposures'); nights.finish(S.info, d, rows, [next(X) for _ in rows], out, flat[d], S.log)
+        if not keep_raw: nights.discard(S.raw, rows)
 
 
 def observations(S, per_exposure=False, midpoint='flux'):
@@ -106,27 +114,28 @@ def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1):
     A = atlas(S.cache); af = atlas_file(S.cache); work = os.path.join(S.cache, 'work'); T = P['template_nights']; slit = lambda d: {'B1': 0, 'B2': 0, 'B3': 0, 'B4': 1, 'B5': 1}.get(T[d][0]['deckname'], 1 if T[d][0]['deckname'][:1] == 'C' else 2)      # narrow slits first: a sharper spectrum
     order = [date] if date else sorted(T, key=lambda d: (slit(d), -sum(archive.num(r['sig2nois'], 0) ** 2 for r in T[d][:8])))
     order = order if date else [d for d in order if sum(archive.num(r['sig2nois'], 0) ** 2 for r in T[d][:8]) > 900] or order      # skip nights with next to no light (S/N 30)
-    if not order: raise RuntimeError(f"{S.info['name']}: KOA has no public exposure without iodine in this set-up, so no template can be made. Give one with --template.")
+    if not order: raise Unusable(f"{S.info['name']}: KOA has no public exposure without iodine in this set-up, so no template can be made. Give one with --template.")
     why = {}; best = None
     for d in order[:6]:
         try:
             if d not in T: raise hires.FrameError('no exposure without iodine on this date')
             rows = T[d][:5]; hot = hot_candidates(archive.night(d, S.cache), rows[len(rows) // 2])
             if not hot: raise hires.FrameError('no hot star was observed through iodine near the template exposures')
-            S.log(f'template: {d}, {len(rows)} exposures without iodine, {len(hot)} of hot stars'); pf = nights.flat_file(work, nights.pixel_flat(d, rows[0], work, S.cache, S.log)); H = []; F = []
-            for r, x in zip(hot, jobs.frames([(r, pf, work, S.info, af, None, False, keep_raw) for r in hot], njobs)):
+            S.log(f'template: {d}, {len(rows)} exposures without iodine, {len(hot)} of hot stars'); pf = nights.flat_file(work, nights.pixel_flat(d, rows[0], work, S.cache, S.log, raw=S.raw, keep_raw=keep_raw)); H = []; F = []
+            for r, x in zip(hot, jobs.frames([(r, pf, S.raw, S.info, af, None, False) for r in hot], njobs)):
                 if isinstance(x, str): S.log(f"{r['koaid']}: {x}"); continue
                 S.log(f"{r['koaid']} {r['targname']}: iodine correlation {x['corr']:.2f}, S/N {x['snr']:.0f}")
                 if x['corr'] > 0.8 and x['snr'] > 80 and x['saturated'] < 0.02: H.append(x)
             if not H: raise hires.FrameError('the hot-star exposures are not usable')
             near = lambda r: {k: v for k, v in min(H, key=lambda h: abs(float(h['koaid'][12:]) - float(r['koaid'][12:]))).items() if k in ('trace', 'wave', 'shift_px', 'coef')}
-            for r, x in zip(rows, jobs.frames([(r, pf, work, S.info, None, near(r), False, keep_raw) for r in rows], njobs)): S.log(f"{r['koaid']}: {x}") if isinstance(x, str) else F.append(x)
+            for r, x in zip(rows, jobs.frames([(r, pf, S.raw, S.info, None, near(r), False) for r in rows], njobs)): S.log(f"{r['koaid']}: {x}") if isinstance(x, str) else F.append(x)
+            if not keep_raw: nights.discard(S.raw, [*hot, *rows])
             F = [f for f in F if f['saturated'] < 0.05]
             if not F: raise hires.FrameError('no usable exposure without iodine')
             add = lambda G: data.Obs.from_arrays(np.sum([g['flux'].astype(float) for g in G], 0), np.sqrt(np.sum([g['err'].astype(float) ** 2 for g in G], 0)), np.mean([g['wave'] for g in G], 0), np.mean([g['jd'] for g in G]), np.mean([g['bvc'] for g in G]))
             star = add(F); hs = add(H); np.savez_compressed(S.path(f'template_spectra_{d}.npz'), **{k + '_' + a: np.asarray(getattr(o, a), np.float64 if a == 'wave' else np.float32) for k, o in (('star', star), ('hot', hs)) for a in ('flux', 'err', 'wave')}, star_bvc=star.bvc, star_jd=star.jd, deck=[r['deckname'] for r in rows[:1] + hot[:1]]); tem, q = newtemplate.make(hs, star, A, S.info['rv0'] - star.bvc)
             c = q['line_content'] = newtemplate.line_content(tem)
-            if c < 0.02: raise RuntimeError(f"{S.info['name']} has almost no sharp spectral lines (line content {c:.3f}, at least 0.02 needed): it is too hot or spins too fast (above about 50 km/s) for this method")
+            if c < 0.02: raise Unusable(f"{S.info['name']} has almost no sharp spectral lines (line content {c:.3f}, at least 0.02 needed): it is too hot or spins too fast (above about 50 km/s) for this method")
             if c < 0.045: S.log(f"WARNING: weak or broad spectral lines (line content {c:.3f}): expect velocity errors several times larger than for a slowly rotating solar-type star")
             q.update(night=d, star_frames=[f['koaid'] for f in F], hot_frames=[h['koaid'] for h in H], snr=float(np.sqrt(sum(f['snr'] ** 2 for f in F))), snr_hot=float(np.sqrt(sum(h['snr'] ** 2 for h in H))), sha256={g['koaid']: g['sha256'] for g in F + H})
             S.log(f"template made: S/N {q['snr']:.0f}, hot star S/N {q['snr_hot']:.0f}, fit residual {100 * q['hot_rms']:.2f}%, instrument profile {q['lsf_fwhm_px']:.2f} px wide")
@@ -136,7 +145,7 @@ def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1):
         except hires.FrameError as e: why[d] = str(e); S.log(f'template from {d} not possible: {e}')
     if best:
         newtemplate.save(S.path('template.npz'), best[0], **best[1]); os.replace(S.path(f"template_spectra_{best[1]['night']}.npz"), S.path('template_spectra.npz')); [os.remove(f) for f in glob.glob(S.path('template_spectra_*.npz'))]; S.log(f"template from {best[1]['night']} is used"); return best
-    raise RuntimeError('no template could be made: ' + '; '.join(f'{d}: {e}' for d, e in why.items()))
+    raise Unusable('no template could be made: ' + '; '.join(f'{d}: {e}' for d, e in why.items()))
 
 
 def sha(path): return hashlib.sha256(open(path, 'rb').read()).hexdigest()

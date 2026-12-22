@@ -1,4 +1,4 @@
-"""Frames in parallel: every job fetches one raw frame, extracts it and deletes it. Downloads queue behind one lock for the whole machine
+"""Frames in parallel: every job fetches one raw frame (unless it is there already) and extracts it. Downloads queue behind one lock for the whole machine
 (iodc/archive.py), so more jobs never mean more load on the archive. The number of jobs is cut to what the memory allows."""
 import os, signal
 from concurrent.futures import ProcessPoolExecutor
@@ -52,9 +52,9 @@ def _load(path):
     return _seen[path]
 
 
-def _one(row, flat, work, star, atlas, like, activity, keep_raw):
+def _one(row, flat, raw, star, atlas, like, activity):
     from . import nights
-    return nights.attempt(row, _load(flat), work, star, _load(atlas) if atlas else None, like, activity, keep_raw)
+    return nights.attempt(row, _load(flat), raw, star, _load(atlas) if atlas else None, like, activity)
 
 
 def frames(tasks, n, ahead=None):
