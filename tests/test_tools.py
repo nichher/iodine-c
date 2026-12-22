@@ -1,0 +1,139 @@
+"""The version 3 tools, offline: frame rules, flags, profiles, planet search, command line, batch, and the whole chain on the invented star."""
+import io, json, os, tempfile, unittest, contextlib
+import numpy as np
+import common  # noqa: F401
+
+STAR = dict(name='HD 9407', aliases=['HD 9407', '9407'], ra=23.6386, dec=68.94814, pmra=-378.4, pmdec=114.6, parallax=47.5, rv0=-33397.0)
+
+
+def cli(*a):
+    from iodc.cli import main
+    o, e = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+        try: rc = main(list(a))
+        except SystemExit as x: rc = x.code
+    return rc, o.getvalue(), e.getvalue()
+
+
+class Frames(unittest.TestCase):
+    def test_midpoint_says_what_it_used(self):
+        from iodc import hires
+        self.assertEqual(hires.midpoint(dict(EXPTIME=100, EXM0FWMP=61, EXM0SSUM=5000)), (61.5, 'flux-weighted'))
+        for bad in (dict(EXPTIME=100), dict(EXPTIME=100, EXM0FWMP=0, EXM0SSUM=5000), dict(EXPTIME=100, EXM0FWMP=61, EXM0SSUM=0), dict(EXPTIME=100, EXM0FWMP=130, EXM0SSUM=9)): self.assertEqual(hires.midpoint(bad), (50.0, 'geometric'))
+
+    def test_clock_disagreement_is_an_error(self):
+        from iodc import hires
+        h = {'DATE_BEG': '2010-09-28T10:20:19', 'EXPTIME': 27.0}; hires.times(h, STAR, False, 'HI.20100928.37218')
+        with self.assertRaises(hires.FrameError): hires.times(dict(h, DATE_BEG='2010-09-28T22:20:19'), STAR, False, 'HI.20100928.37218')
+
+    def test_unsupported_frames(self):
+        from iodc import hires, archive
+        for h in ({}, dict(CCDGAIN='low', DETLSIZE='x', BINNING='2,1')): self.assertRaises(hires.FrameError, hires.check, h)
+        r = dict(koaid='HI.20100928.1', binning='3,1', xdangl='-0.098', echangl='-0.015'); self.assertEqual(archive.supported(r), ''); self.assertIn('2004', archive.supported(dict(r, koaid='HI.20030101.1'))); self.assertIn('binning', archive.supported(dict(r, binning='1,1')))
+
+    def test_iodine_is_recognised_and_its_absence_too(self):
+        from iodc import hires
+        rng = np.random.default_rng(0); w = np.arange(4985., 6320., .005); f = np.ones_like(w)
+        for c, d in zip(rng.uniform(5000, 6300, 20000), rng.exponential(.25, 20000)): i = int((c - w[0]) / .005); f[i - 12:i + 13] *= 1 - min(d, .9) * np.exp(-.5 * (np.arange(-12, 13) / 4) ** 2)
+        coef = np.array([4.0, .5, -.3, .1, .05]); W = hires.dispersion(coef); from scipy.ndimage import gaussian_filter1d
+        S = np.array([gaussian_filter1d(np.interp(a, w, f), 1.7) * 1e4 for a in W]); S = np.vstack([np.full((1, 4076), 1e4), S]); S = rng.poisson(S).astype(float); idx, wave, q = hires.identify(S, (w, f))
+        self.assertEqual(list(idx), list(range(1, 17))); self.assertLess(np.abs((wave - W) / np.gradient(W, axis=1)).max(), .1); self.assertGreater(q['corr'], .9)
+        with self.assertRaises(hires.FrameError): hires.identify(rng.poisson(1e4, (17, 4076)).astype(float), (w, f))
+
+    def test_flags_do_not_need_a_velocity(self):
+        from iodc import flags
+        q = dict(saturated=0, corr=.6, snr=200, shift_scatter_px=.2, background=.01, sun_alt=-50, moon_dist=90, moon_lit=.9, moon_alt=30, repaired=300, target='9407'); self.assertEqual(flags.frame(q, STAR), [])
+        for k, v, f in (('saturated', .2, 'saturated'), ('snr', 10, 'low_snr'), ('sun_alt', -3, 'twilight'), ('moon_dist', 5, 'moon'), ('target', 'HD 10700', 'wrong_target'), ('repaired', 9999, 'cosmic_rays')): self.assertEqual(flags.frame(dict(q, **{k: v}), STAR), [f])
+
+
+class Profiles(unittest.TestCase):
+    def test_edit_validate_and_notice_hand_edits(self):
+        from iodc import profile
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, 'profile.json'); profile.save(profile.v2('HD 9407'), f); self.assertFalse(profile.load(f)['edited_by_hand']); rc, o, _ = cli('profile', 'edit', f, 'niter', '3', '--why', 'a test'); self.assertEqual(rc, 0); self.assertIn('a test', o); self.assertEqual(profile.options(profile.load(f))[0], 3)
+            p = json.load(open(f)); p['settings']['niter']['value'] = 1; json.dump(p, open(f, 'w')); self.assertTrue(profile.load(f)['edited_by_hand'])
+            for k, v in (('niter', '-1'), ('weights', 'heavy'), ('nonsense', '1'), ('chauvenet', '3')): rc, _, e = cli('profile', 'edit', f, k, v); self.assertEqual(rc, 1); self.assertTrue(e.startswith('iodine-c: '))
+
+    def test_v2_profile_is_the_v2_settings(self):
+        from iodc import pipeline, profile, v2
+        n, o = profile.options(profile.v2('x')); self.assertEqual(n, v2.NITER); self.assertEqual({k: v for k, v in pipeline.DEFAULT.items() if k != 'nthreads'}, o)
+
+
+class Planets(unittest.TestCase):
+    def setUp(self): self.rng = np.random.default_rng(1); self.t = np.sort(self.rng.uniform(0, 900, 60)); self.e = np.full(60, 2.0)
+
+    def test_finds_two_planets_and_no_harmonic(self):
+        from iodc import planets as P
+        v = P.model(self.t, np.r_[14.65, 70, np.sqrt(.2) * np.sin(1), np.sqrt(.2) * np.cos(1), 5, 44.4, 20, 0, 0, 10, 3], 2, False, 0) + self.rng.normal(0, 3, 60); F = P.search(self.t, v, self.e, 3, nboot=200)['fit']['planets']
+        self.assertEqual(len(F), 2); self.assertAlmostEqual(F[0]['P'], 14.65, delta=.02); self.assertAlmostEqual(F[0]['K'], 70, delta=3); self.assertAlmostEqual(F[0]['e'], .2, delta=.05); self.assertAlmostEqual(F[1]['K'], 20, delta=3)
+
+    def test_noise_gives_no_planet(self):
+        from iodc import planets as P
+        n = sum(P.search(self.t, np.random.default_rng(s).normal(0, 3, 60), self.e, 1, nboot=150)['fit'] is not None for s in range(10)); self.assertLessEqual(n, 1)
+
+    def test_cautions(self):
+        from iodc import planets as P
+        a = np.sin(2 * np.pi * self.t / 30); v = 5 * a + self.rng.normal(0, 1, 60); c = ' '.join(P.cautions(30.0, self.t, v, {'S index (Ca II)': (a + self.rng.normal(0, .2, 60), np.full(60, .2))})); self.assertIn('go with the S index', c); self.assertIn('same period', c)
+        self.assertIn('one year', ' '.join(P.cautions(365.0, self.t, v, {}))); self.assertIn('alias', ' '.join(P.cautions(1 / (1 - 1 / 14.65), self.t, v, {}, [14.65])))
+
+    def test_limit_is_near_what_is_injected(self):
+        from iodc import planets as P
+        _, K, _ = P.limits(self.t, self.rng.normal(0, 3, 60), self.e, periods=[10.0], nboot=100); self.assertTrue(1.5 < K[0] < 6)
+
+
+class CommandLine(unittest.TestCase):
+    def test_errors_are_one_clear_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            for a in (('fit', 'HD 9407'), ('report', 'HD 9407'), ('find', 'X', '--ra', '10')): rc, _, e = cli(*a, '--out', d, '--cache', d); self.assertEqual(rc, 1); self.assertEqual(e.count('\n'), 1, e)
+
+    def test_star_list(self):
+        from iodc.cli import read_list
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, 'l.txt'); open(f, 'w').write('# list\n55 Cnc\n\nmy star, 1, 2, 3, 4, 5, 6  # by hand\n'); self.assertEqual(read_list(f), [('55 Cnc', None), ('my star', dict(ra=1, dec=2, pmra=3, pmdec=4, parallax=5, rv=6))]); open(f, 'w').write('a, 1\n'); self.assertRaises(ValueError, read_list, f)
+
+    def test_find_with_a_recorded_archive(self):
+        from iodc import archive
+        base = dict(filehand='/x', targname='9407', ra='23.6', dec='68.9', iodin='T', deckname='B5', koaimtyp='object', echangl='-0.015', xdangl='-0.098', binning='3,1', sig2nois='100'); rows = [dict(base, koaid=f'HI.2010{m:02d}01.3000{i}') for m in range(1, 13) for i in range(3)] + [dict(base, koaid='HI.20100601.40000', iodin='F'), dict(base, koaid='HI.20100601.40001', binning='1,1')]; old = archive.tap
+        with tempfile.TemporaryDirectory() as d:
+            archive.tap = lambda q, timeout=0: rows
+            try: rc, o, e = cli('run', 'HD 9407', '--dry-run', '--nights', '4', '--out', d, '--cache', d)
+            finally: archive.tap = old
+            self.assertEqual(rc, 0, e); P = json.load(open(os.path.join(d, 'HD9407', 'plan.json'))); self.assertEqual((min(P['nights']), max(P['nights'])), ('20100101', '20101201')); self.assertEqual(len(P['nights']), 4); self.assertEqual(P['rejected'], {'binning 1,1': 1}); self.assertIn('20100601', P['template_nights'])
+
+
+class Chain(unittest.TestCase):
+    """The restartable chain gives the version 2 numbers, also after an interruption, and the example star's planet comes back."""
+
+    @classmethod
+    def setUpClass(cls):
+        try: import astropy  # noqa: F401
+        except ImportError: raise unittest.SkipTest('needs astropy')
+        from iodc import example
+        cls.d = tempfile.TemporaryDirectory(); cls.atlas, cls.tem, cls.O, cls.v = example.make(nights=6, orders=3, pieces=20)
+
+    @classmethod
+    def tearDownClass(cls): cls.d.cleanup()
+
+    def test_same_as_v2_and_after_a_stop(self):
+        from iodc import fit, harness, v2
+        old = harness.atlas; harness.atlas = lambda k=0: self.atlas
+        try: A = v2.chain_obs(self.O, self.tem)
+        finally: harness.atlas = old
+        class Stop(Exception): pass
+        n = [0]
+        c = os.path.join(self.d.name, 'fits')
+        def stop(m):
+            n[0] += 1
+            if n[0] == 2: raise Stop
+        with self.assertRaises(Stop): fit.chain(self.O, self.tem, self.atlas, cache=c, log=stop)
+        B, _ = fit.chain(self.O, self.tem, self.atlas, cache=c, log=lambda m: None)
+        for a, b in zip(A, B): np.testing.assert_array_equal(a['vel'], b['vel'])
+
+    def test_example_end_to_end(self):
+        from iodc import example, report, stages
+        S, v = example.write(os.path.join(self.d.name, 'ex')); S.quiet = True; stages.do_combine(S); r = stages.do_planets(S); f = report.make(S); N = stages.read_csv(S.path('night.csv')); d = N['rv_ms'] - v; self.assertLess(np.std(d), 12); self.assertAlmostEqual(r['planets'][0]['P'], 14.65, delta=.15); self.assertAlmostEqual(r['planets'][0]['K'], 60, delta=8)
+        t = open(f).read(); self.assertNotIn('src=', t); self.assertNotIn('<link', t); self.assertNotIn('@import', t); self.assertNotIn('http', t.replace('http-equiv', ''))
+        for k in ('night.csv', 'activity.csv', 'chunks.npz', 'result.json'): self.assertTrue(os.path.exists(S.path(k)))
+
+
+if __name__ == '__main__': unittest.main()
