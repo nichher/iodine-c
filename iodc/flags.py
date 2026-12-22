@@ -42,7 +42,8 @@ def frame(q, star, limits=LIMITS):
     if q.get('lost_orders'): out.append('check_orders' if rules.frozen() else 'lost_order')
     if (q.get('sep') or 0) > 60: out.append('check_target')
     doubt = abs(q.get('time_doubt') or 0.0)      # nan: the header contradicts itself
-    if rules.frozen() and not doubt < 5: out.append('time_corrected' if rules.safe() and doubt == doubt else 'check_time')
+    if rules.safe() and doubt > 0: out.append('time_corrected')
+    elif rules.frozen() and not doubt < 5: out.append('check_time')
     if rules.frozen() and q.get('n_segments', 99) < 20: out.append('check_wavelength')
     if q['snr'] < L['snr_low']: out.append('low_snr')
     if q['shift_scatter_px'] > L['shift_scatter']: out.append('wavelength')

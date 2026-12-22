@@ -34,7 +34,7 @@ class Numbers(unittest.TestCase):
     def test_second_looks_and_tuning(self):
         g = lambda pat: re.search(pat, self.check)
         self.has(g(r'without exposures of 16 Cyg A: (\S+ \+- \S+)')[1], 'docs/v3_heldout.md'); self.has(g(r'exposure length corrected: (\S+ \+- \S+)')[1], 'docs/v3_heldout.md')
-        self.has(f"d {g(r'HD 12051.*?d (\S+) ')[1]} -> {g(r'HD 12051.*corrected: (\S+)')[1]} m/s, HD 51419 {g(r'HD 51419.*?d (\S+) ')[1]} -> {g(r'HD 51419.*corrected: (\S+)')[1]}", 'docs/defaults.md')
+        x = [g(p)[1] for p in (r'HD 12051.*?d (\S+) ', r'HD 12051.*corrected: (\S+)', r'HD 51419.*?d (\S+) ', r'HD 51419.*corrected: (\S+)')]; self.has(f'd {x[0]} -> {x[1]} m/s, HD 51419 {x[2]} -> {x[3]}', 'docs/defaults.md')
         t = g(r'tuning, four stars: (\S+ \+- \S+) m/s, 78 nights; with N instead of N - 1: (\S+)'); q = g(r'tuning, three steady stars: (\S+ \+- \S+) m/s, 51 nights; with N instead of N - 1: (\S+)'); v = re.search(r'pooled (\S+) steady3 (\S+)', read('out', 'v3_version2_all_nights.txt'))
         self.has(f'pooled {v[1]} m/s with version 2 (all nights), {t[2]} with version 3; three steady stars {v[2]} and {q[2]}', 'docs/v3_heldout.md'); self.has(f'{t[1]} and {q[1]}', 'docs/v3_heldout.md'); self.has(t[1], 'README.md'); self.has(f'{v[1]} with version 2, {t[2]} with version 3', 'README.md')
         s = re.search(r'HD 186427: (\d+) exposures used in 20 nights; other target name (\d+),.*?nights touched (\d+)', self.second); self.has(f'{s[2]} of its {s[1]} exposures', 'README.md'); self.has(f'{s[2]} of the {s[1]} exposures, in {s[3]} of the 20 nights', 'docs/v3_heldout.md')
