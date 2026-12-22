@@ -109,4 +109,71 @@ def identify(spec, atlas, lag=60, nseg=6, min_corr=0.15):
     for k in range(no):
         uu = 2 * x / n - 1; vv = (k - 7.5) / 7.5; sh = q[0] + q[1] * uu + q[2] * uu ** 2 + q[3] * vv + q[4] * uu * vv
         co = np.polynomial.legendre.legfit(np.linspace(-1, 1, n), R['wave'][k], 7); wave.append(np.polynomial.legendre.legval(2 * (x - sh) / (n - 1) - 1, co))
+        if k in used: y = np.interp(x - sh, x, X[k]); corr[used.index(k)] = S[k + best] @ y / np.sqrt((S[k + best] @ S[k + best]) * (y @ y))      # correlation with the shifts removed
     return np.arange(no) + best, np.array(wave), dict(corr=float(np.median(corr)), shift_px=float(q[0]), shift_scatter_px=float(sd), n_segments=int(good.sum()), coef=q)
+
+
+# ---------------------------------------------------------------- one frame
+def _side_background(im, cen, lo=5.5, hi=8.5):
+    """Median background (e- per pixel) beside a trace."""
+    r = np.arange(len(cen)); a = [im[r, np.clip(np.round(cen + s).astype(int), 0, im.shape[1] - 1)] for s in (-hi + .5, -7, -lo - .5, lo + .5, 7, hi - .5)]; return float(np.median(a))
+
+
+def times(h0, star):
+    """Mid-exposure JD (UTC) and an approximate barycentric correction (m/s, only for placing the pieces of spectrum)."""
+    from astropy.time import Time, TimeDelta
+    from astropy.coordinates import SkyCoord, EarthLocation
+    import astropy.units as u
+    t = Time(h0['DATE_BEG'] if 'DATE_BEG' in h0 else h0['DATE-OBS'] + 'T' + h0['UTC'], format='isot', scale='utc') + TimeDelta(0.5 * float(h0['EXPTIME']), format='sec')
+    c = SkyCoord(star['ra'] * u.deg, star['dec'] * u.deg); keck = EarthLocation.from_geodetic(-155.4717 * u.deg, 19.8263 * u.deg, 4145 * u.m)
+    return t.jd, float(c.radial_velocity_correction('barycentric', obstime=t, location=keck).to(u.m / u.s).value)
+
+
+def sky(jd, star):
+    """Sun altitude, Moon distance (degrees) and lit fraction of the Moon at Keck."""
+    from astropy.time import Time
+    from astropy.coordinates import SkyCoord, EarthLocation, AltAz, get_body, get_sun
+    import astropy.units as u
+    t = Time(jd, format='jd'); k = EarthLocation.from_geodetic(-155.4717 * u.deg, 19.8263 * u.deg, 4145 * u.m); m = get_body('moon', t, k); s = get_sun(t); aa = AltAz(obstime=t, location=k)
+    alt = float(m.transform_to(aa).alt.deg); el = m.separation(s, origin_mismatch='ignore').rad
+    return dict(sun_alt=float(s.transform_to(aa).alt.deg), moon_alt=alt, moon_dist=float(SkyCoord(star['ra'] * u.deg, star['dec'] * u.deg).separation(SkyCoord(m.ra, m.dec)).deg), moon_lit=float((1 - np.cos(el)) / 2))
+
+
+def extract(path, pixel_flat, atlas=None, like=None, activity=True):
+    """All that is needed from one raw frame. Give `atlas` for a frame taken through the iodine cell; for a frame without iodine give
+    `like`, the result of an iodine frame of the same night with the same grating angles.
+    Returns dict: flux, err, wave [16, 4076] (green CCD), quality numbers, and with activity=True the four orders of H-alpha and Ca II H & K."""
+    from hires2 import extract2 as E
+    im, var, gpm, sat = read(path); pf = 1.0 if pixel_flat is None else pixel_flat; im = im / pf; var = var / pf ** 2; tr = E.trace_orders(im)
+    if len(tr) < 10: raise FrameError(f'only {len(tr)} spectral orders found: no star, or far too little light')
+    X = [E.extract_order(im, var, gpm, c) for c in tr]; F = np.array([a[0] for a in X]); S = np.array([a[1] for a in X]); rep = np.array([a[2] for a in X])
+    if atlas is not None: idx, wave, q = identify(F, atlas)
+    else:      # no iodine: the orders lie where they lay in the iodine frame, apart from a common shift along the slit
+        mid = tr.shape[1] // 2; d = tr[:, mid][:, None] - like['trace'][:, mid][None]; idx = np.abs(d).argmin(0); off = d[idx, np.arange(16)]
+        if np.ptp(off) > 2 or np.abs(np.median(off)) > 6: raise FrameError('orders do not line up with the iodine frame of the night')
+        wave = like['wave'].copy(); q = dict(corr=np.nan, shift_px=like['shift_px'], shift_scatter_px=np.nan, n_segments=0, coef=like['coef'])
+    f, e, tr = F[idx], S[idx], tr[idx]; r = np.arange(im.shape[0])[:, None]
+    near = np.clip(np.round(tr[:, :, None]).astype(int) + np.arange(-2, 3), 0, im.shape[1] - 1); hit = sat[r, near].any(2)
+    f = np.where(hit, np.nan, f); e = np.where(hit, np.nan, e)      # pixels above the linear range are not used
+    with np.errstate(all='ignore'): snr = np.nanmedian(f / e, 1)
+    out = dict(flux=f.astype(np.float32), err=e.astype(np.float32), wave=wave, trace=tr, coef=q['coef'], corr=q['corr'], shift_px=q['shift_px'], shift_scatter_px=q['shift_scatter_px'],
+               snr=float(np.median(snr)), saturated=float(hit.mean()), repaired=int(rep[idx].sum()), background=float(np.median([_side_background(im, c) for c in tr]) * 9 / max(np.nanmedian(f), 1.0)),
+               spatial_shift=float(np.median(tr[:, 2038] - reference()['trace'][:, 1])))
+    if activity: out['activity'] = activity_orders(path, out['spatial_shift'], q['coef'])
+    return out
+
+
+def activity_orders(path, dspat, coef):
+    """Orders 91, 90, 89 (Ca II K and H and the S-index side bands, blue CCD) and 54 (H-alpha, red CCD): flux, err, wave [4, 4076].
+    No pixel flat is applied (the quartz lamp has too little blue light)."""
+    from hires2 import extract2 as E
+    z = np.load(os.path.join(HERE, 'ref', 'hires_activity.npz')); leg = np.polynomial.legendre; x = np.arange(4076.); u = 2 * x / 4075 - 1; F = []; S = []; W = []; ims = {}; sats = []
+    for m, ccd, tc, wc in zip(z['order'], z['ccd'], z['trace'], z['wave']):
+        if ccd not in ims: ims[ccd] = read(path, int(ccd))
+        im, var, gpm, sat = ims[ccd]; cen = leg.legval(u, tc) + dspat
+        for _ in range(2):      # small common correction of the trace from the light itself
+            J = np.round(cen).astype(int)[:, None] + np.arange(-4, 5); D = im[np.arange(4076)[:, None], np.clip(J, 0, im.shape[1] - 1)]; b = np.median(D[:, [0, -1]]); P = np.clip(D - b, 0, None).sum(0)
+            cen = cen + np.clip((P * np.arange(-4, 5)).sum() / max(P.sum(), 1) - np.mean(cen - np.round(cen)), -2, 2)
+        f, e, _ = E.extract_order(im, var, gpm, cen); F.append(f); S.append(e); W.append(leg.legval(2 * (x - coef[0] - coef[1] * u - coef[2] * u * u) / 4075 - 1, wc))
+        sats.append(float(sat[np.arange(4076)[:, None], np.clip(np.round(cen).astype(int)[:, None] + np.arange(-2, 3), 0, im.shape[1] - 1)].any(1).mean()))
+    return dict(order=z['order'], flux=np.array(F, np.float32), err=np.array(S, np.float32), wave=np.array(W), saturated=np.array(sats))

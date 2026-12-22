@@ -1,0 +1,68 @@
+"""Night spectra -> velocities: the version 2 method (iodc/v2.py: chain_obs) for any list of nights, restartable, with everything
+the report needs. Same steps in the same order; tests/test_run.py checks that the velocities are identical."""
+import os, pickle
+import numpy as np
+from . import activity, combine, core, pipeline, template
+
+LIGHT = ('p', 'err', 'chi2', 'nused', 'vel', 'verr', 'dv', 'order', 'mid', 'jd')
+KEEP = LIGHT + ('model', 'flux', 'sw', 'status')
+
+
+def _keep(path, fn):
+    if path and os.path.exists(path): return pickle.load(open(path, 'rb'))
+    r = fn()
+    if path: pickle.dump(r, open(path + '.tmp', 'wb'), protocol=4); os.replace(path + '.tmp', path)
+    return r
+
+
+def _slim(r): return {k: (r[k].astype(np.float32) if k in ('model', 'flux', 'sw') else r[k]) for k in KEEP if k in r}
+
+
+def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
+    """niter rounds of template improvement; every night is measured with a template made without it.
+    With fewer than 5 nights the template is not improved. Returns one light result per night (chunk arrays), and the full template."""
+    if len(O) < 5 and niter: log(f'only {len(O)} nights: the template is used as it is, without improvement'); niter = 0
+    if cache: os.makedirs(cache, exist_ok=True)
+    f = lambda name: os.path.join(cache, name + '.pkl') if cache else None
+    T = tem; loo = [tem.flux.copy() for _ in O]
+    for k in range(1, niter + 1):
+        F = pipeline.Fitter(atlas, T, nthreads=nthreads, **opt); R = []
+        for i, o in enumerate(O): R.append(_keep(f(f'round{k}_{o.night}'), lambda: _slim(F(o)))); log(f'round {k} of {niter}: night {i + 1} of {len(O)}') if (i + 1) % 10 == 0 or i + 1 == len(O) else None
+        def solve():
+            S = template.Stack(atlas, T, R, lsf=opt.get('lsf')); full = S.solve(())[0].flux; return full, [(S.solve({i})[0].flux - T.flux).astype(np.float64) for i in range(len(O))]
+        full, d = _keep(f(f'stack{k}'), solve); loo = [a + b for a, b in zip(loo, d)]; T = tem.copy(flux=full)
+    out = []
+    for i, o in enumerate(O):
+        def last():
+            Ti = tem.copy(flux=loo[i]); r = pipeline.Fitter(atlas, Ti, nthreads=nthreads, **opt)(o); s = {k: r[k] for k in LIGHT if k in r}
+            s['rms'] = np.nanstd(np.where(r['sw'] > 0, r['flux'] / r['model'] - 1, np.nan), 1); s['photon'] = _photon(o, r, Ti); s.update(activity.line_width(r, Ti, atlas, opt)); return s
+        out.append(_keep(f(f'final_{o.night}'), last))
+    return out, T
+
+
+def _photon(o, r, tem):
+    """Expected photon noise / actual residual, per piece: verr times this is the error from photons alone."""
+    from . import data
+    ch = data.Chunks(o, tem, dv=r['dv']); u = r['sw'] > 0
+    with np.errstate(all='ignore'): return np.sqrt(np.nansum(np.where(u, ch.err ** 2, np.nan), 1) / np.nansum(np.where(u, (r['flux'] - r['model']) ** 2, np.nan), 1))
+
+
+def halves(V, n=40, seed=0):
+    """Scatter of (first half - second half of the pieces) / 2 over nights: what the pieces themselves say about the error. Per-night velocity
+    changes cancel, so planets and starspots do not enter."""
+    rng = np.random.default_rng(seed); h = []
+    for _ in range(n):
+        g = rng.random(V.shape[1]) < .5; a = combine.chunk_series(np.where(g, V, np.nan), None)[0]; b = combine.chunk_series(np.where(g, np.nan, V), None)[0]; h.append(np.nanstd(a - b, ddof=1) / 2)
+    return float(np.sqrt(np.mean(np.square(h))))
+
+
+def velocities(R, O, tem, star, min_chunks=300):
+    """Night velocities with errors. err_ms = formal error scaled so that its median equals the scatter between random halves of the pieces."""
+    V = np.array([r['vel'] - r['dv'] for r in R]); dv = np.array([r['dv'] for r in R]); n = np.isfinite(V).sum(1); ok = n >= min_chunks
+    if ok.sum() < 1: raise RuntimeError('no night has enough usable pieces of spectrum')
+    if ok.sum() < 3: raise RuntimeError(f'{ok.sum()} usable nights: at least 3 are needed to combine the pieces of spectrum')
+    v = np.full(len(R), np.nan); e = v.copy(); W = np.zeros_like(V); v[ok], e[ok], off, sig, W[ok] = combine.chunk_series(V[ok], None); hs = halves(V[ok]); f = max(1.0, hs / np.median(e[ok]))
+    jd = np.array([o.jd for o in O]); k = dict(star_ra=star['ra'], star_dec=star['dec'], star_pmra=star['pmra'], star_pmdec=star['pmdec'], star_rv0=star['rv0'], parallax=star['parallax'])
+    rv, bjd = combine.bary(jd, np.where(ok, v, 0) + dv, tem.voff, k); rv = np.where(ok, rv, np.nan)
+    with np.errstate(all='ignore'): ph = np.sqrt(np.nansum((W * np.array([r['verr'] * r['photon'] for r in R])) ** 2, 1)) / W.sum(1); chi = np.array([np.nanmedian(1 / r['photon'] ** 2) for r in R])
+    return dict(bjd=bjd, rv=rv - np.nanmedian(rv), rv_absolute=float(np.nanmedian(rv)), err=e * f, err_formal=e, err_photon=ph, err_scale=f, half_split=hs, n_chunks=n, chi2=chi, ok=ok, V=V, off=off, sig=sig, W=W, dv=dv)
