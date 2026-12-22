@@ -33,7 +33,7 @@ def parser():
             for k, h in (('ra', 'degrees, J2000'), ('dec', 'degrees, J2000'), ('pmra', 'mas/yr, with cos(dec)'), ('pmdec', 'mas/yr'), ('parallax', 'mas'), ('rv', 'velocity of the star, km/s')): g.add_argument('--' + k, type=float, help=h)
         return p
     def choice(p):
-        p.add_argument('--nights', type=_nights, default=60, metavar='N|all|DATES', help='number of nights, spread evenly over the years (default 60), "all", or dates separated by commas'); p.add_argument('--start', help='first date, YYYYMMDD'); p.add_argument('--end', help='last date')
+        p.add_argument('--nights', type=_nights, default=60, metavar='N|all|DATES', help='number of nights, spread evenly over the years (default 60), "all", or dates separated by commas'); p.add_argument('--radius', type=float, metavar='ARCSEC', help='use only exposures taken this near to the star (default 108; with --science next 60). 60 keeps out neighbours'); p.add_argument('--start', help='first date, YYYYMMDD'); p.add_argument('--end', help='last date')
     def fitopt(p, science=True):
         if science: p.add_argument('--science', choices=('v3.0', 'next'), help=argparse.SUPPRESS)
         p.add_argument('--profile', help='"v2", or a profile.json (default: the star\'s own)'); p.add_argument('--cores', type=int, default=0, help='CPU cores for the fit (default: --jobs, else 1)'); p.add_argument('--per-exposure', action='store_true', help='also one velocity per exposure (exposure.csv)'); p.add_argument('--midpoint', choices=('flux', 'geometric'), help='time of an exposure: flux = from the exposure meter where the header has it (default), geometric = half the exposure time (default with --profile v2)')
@@ -85,7 +85,7 @@ def _show_plan(S, P, a):
 
 def _find(S, a):
     from . import stages
-    n = a.nights; P = stages.find(S, max_nights=n if isinstance(n, int) and n else None, start=a.start, end=a.end, dates=n if isinstance(n, list) else None)
+    n = a.nights; P = stages.find(S, max_nights=n if isinstance(n, int) and n else None, start=a.start, end=a.end, dates=n if isinstance(n, list) else None, within=a.radius)
     if not P['nights']: raise stages.Unusable(f"no usable public iodine night of {S.info['name']}" + (f" (left out: {P['rejected']})" if P['rejected'] else ''))
     return P
 
@@ -174,7 +174,7 @@ def _batch(a):
     from . import stages
     from .stages import read_csv, write_csv
     import numpy as np
-    L = read_list(a.list); rows = []; os.makedirs(a.out, exist_ok=True); want = json.dumps([a.nights, a.start, a.end, a.profile, a.per_exposure, a.midpoint, a.science])
+    L = read_list(a.list); rows = []; os.makedirs(a.out, exist_ok=True); want = json.dumps([a.nights, a.start, a.end, a.profile, a.per_exposure, a.midpoint, a.science, a.radius])
     for i, (name, hand) in enumerate(L):
         b = copy.copy(a); b.cmd, b.star, b.star_file, b.mstar, b.template_date, b.max_planets = 'run', name, None, None, None, 2; [setattr(b, k, (hand or {}).get(k)) for k in ('ra', 'dec', 'pmra', 'pmdec', 'parallax', 'rv')]
         d = os.path.join(a.out, key(name)); done = os.path.join(d, 'batch.done'); t = time.time(); _say(f'star {i + 1} of {len(L)}', f': {name}')

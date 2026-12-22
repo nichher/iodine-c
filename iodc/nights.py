@@ -57,7 +57,7 @@ def _frame(row, pf, raw, star, atlas, like, activity):
         if not there or getattr(e, 'errno', None): raise
         discard(raw, [row]); archive.download(row, raw); h, jd, bvc, jdf, how, x = use()      # a damaged file that was already in the folder: fetch it once more
     with open(p, 'rb') as f: sha = hashlib.sha256(f.read()).hexdigest()
-    x.update(koaid=row['koaid'], jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=float(h['EXPTIME']) if rules.frozen() else hires.exposure_length(h), time_doubt=hires.time_doubt(h), exm=archive.num(h.get('EXM0FWMP')) if archive.num(h.get('EXM0SSUM'), 0) > 0 else None, airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
+    x.update(koaid=row['koaid'], sep=row.get('sep'), jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=float(h['EXPTIME']) if rules.frozen() else hires.exposure_length(h), time_doubt=hires.time_doubt(h), exm=archive.num(h.get('EXM0FWMP')) if archive.num(h.get('EXM0SSUM'), 0) > 0 else None, airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
              progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, **hires.sky(jd, star)); return x
 
 
@@ -70,7 +70,7 @@ def attempt(*a):
         return str(e)[:200]
 
 
-QUALITY = ('koaid', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'exm', 'time_doubt', 'n_segments', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'lost_orders', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
+QUALITY = ('koaid', 'jd', 'jd_flux', 'midpoint', 'light', 'bvc', 'exptime', 'exm', 'time_doubt', 'n_segments', 'sep', 'airmass', 'deck', 'target', 'progid', 'pi', 'sha256', 'snr', 'corr', 'shift_px', 'shift_scatter_px', 'saturated', 'repaired', 'background', 'spatial_shift', 'lost_orders', 'sun_alt', 'moon_alt', 'moon_dist', 'moon_lit', 'flags')
 
 
 def _json(x): return {k: (round(v, 6) if isinstance(v, float) and not k.startswith('jd') else v) for k, v in x.items()}
@@ -87,11 +87,13 @@ def write(path, G, star, flat_date):
     np.savez_compressed(path + '.tmp.npz', **z); os.replace(path + '.tmp.npz', path); return path
 
 
-def is_done(out, date):
+def is_done(out, date, rows=None, drop=True):
+    """With rows: also False, and with drop=True the old files are removed, if the night was made from other exposures."""
     f = os.path.join(out, f'{date}.done')
     if not os.path.exists(f): return False
-    with open(f) as g: s = json.load(g).get('science', 'an earlier version')
+    with open(f) as g: q = json.load(g); s = q.get('science', 'an earlier version')
     if s != rules.name(): raise RuntimeError(f'{date} was extracted with other rules ({s}, now {rules.name()}): use another --out folder, or --fresh to start again')
+    if rows is not None and sorted(q['frames']) != sorted(r['koaid'] for r in rows): [os.remove(p) for p in [f] + [os.path.join(out, x) for x in q['files']] if drop and os.path.exists(p)]; return False
     return True
 
 

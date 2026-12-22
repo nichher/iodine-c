@@ -43,6 +43,10 @@ Name not found? Give the star by hand: `--ra --dec --pmra --pmdec --parallax --r
 - `--quiet` prints counts only: no names, dates or velocities. All other output goes to `run.log`. Names are still in the folder names,
   in `batch.csv`, in `run.log` and in the cache folder.
 
+**Neighbour stars.** The default takes every exposure within 108 arcsec, as the frozen rules do. 55 Cnc has a companion star 85 arcsec away that was
+observed too; it moved two nights of 55 Cnc by 3.1 and 1.6 m/s. Use `--radius 60` (true pointings lie within about 50 arcsec). Exposures farther away
+get the flag `check_target`, and different target names are listed in the log.
+
 ## Which rules
 
 `--science v3.0` (default) uses the rules that were frozen before the test on stars never used in development. `--science next` adds corrections

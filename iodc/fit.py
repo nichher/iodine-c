@@ -115,7 +115,7 @@ def velocities(R, O, tem, star, base='v3.0', drop_torn=True):
     if ok.sum() < 1: raise Unusable('no night has enough usable pieces of spectrum')
     if ok.sum() < 3: raise Unusable(f'{ok.sum()} usable nights: at least 3 are needed to combine the pieces of spectrum')
     if base != 'v2' and 'p' in R[0] and not star.get('invented'): lam = np.nanmedian(np.array([r['p'][:, core.W0] for r in R]), 0); V = V + np.array([r['vel'] for r in R]) * np.nan_to_num(air_scale(np.where(np.isfinite(lam), lam, 5500.0)))
-    sp = np.full(len(R), np.nan); sp[ok] = spread(V[ok], combine.chunk_series(V[ok], None)[2]); torn = ok & (sp > MAX_SPREAD * np.nanmedian(sp))      # e.g. an exposure cut short: it would spoil the errors of all others
+    sp = np.full(len(R), np.nan); sp[ok] = spread(V[ok], combine.chunk_series(V[ok], None)[2]); torn = ok & (sp > MAX_SPREAD * np.nanmedian(sp))      # e.g. an exposure of another star: it would spoil the errors of all others
     if (ok & ~torn).sum() < 3: torn[:] = False
     if drop_torn: ok &= ~torn
     v = np.full(len(R), np.nan); e = v.copy(); W = np.zeros_like(V); v[ok], e[ok], off, sig, W[ok] = combine.chunk_series(V[ok], None)

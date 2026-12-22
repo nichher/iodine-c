@@ -1,0 +1,11 @@
+HD75732: 39 nights over 4634 days; rules v3.0
+blind search:
+  P 14.6523 +- 0.0015 d, K 74.28 +- 2.78 m/s, fap 0.0033 | nearest published: b, P 14.6516, K 71.37 | dP +0.5 sigma, dK +1.0 sigma, K ratio 1.041
+  slow change: not usable (data cover 1.1 turns of the best fit)
+not blind: circular orbits at all published periods, amplitudes only (rms left 3.43 m/s, extra scatter 3.66)
+  b: K 71.60 +- 1.13, published 71.37
+  c: K 9.95 +- 1.11, published 9.89
+  f: K 3.03 +- 1.38, published 5.14
+  e: K 5.13 +- 1.15, published 6.02
+  d: K 39.64 +- 4.89, published 38.6   (not usable: the data cover less than 1.5 turns)
+  cycle: K 24.36 +- 3.71, published 15.2   (not usable: the data cover less than 1.5 turns)

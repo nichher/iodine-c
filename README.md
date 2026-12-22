@@ -28,6 +28,10 @@ All commands and limits: [docs/usage.md](docs/usage.md). Files: [docs/schema.md]
 - Activity indicators ([docs/activity.md](docs/activity.md)), exposure-meter times ([docs/midpoint.md](docs/midpoint.md)), one velocity per exposure.
 - New error bars, tested against published velocities.
 
+**Example, 55 Cnc,** 39 nights from 2005 to 2018, one command (`out/v3_orbits.txt`). Planet b found without help: period 14.6523 +- 0.0015 days, amplitude
+74.3 +- 2.8 m/s (published: 14.6516 days, 71.37 m/s; Bourrier et al. 2018). With all published periods given: b 71.6 +- 1.1 m/s, c 9.95 +- 1.11 (published 9.89).
+The slow signals of planet d and the magnetic cycle are not usable from these data: they cover less than 1.5 turns.
+
 *Accuracy of version 3: to be added from the test on stars never used in development. The numbers below are those of version 2.*
 
 ## What changed in version 2

@@ -1,0 +1,19 @@
+accepted readings: b = 2.25 +- 0.88 (58 exposures, 18 nights); nights drawn again: 0.96 to 3.29
+decision by the rule: undecided
+with the refused readings that lie inside the exposure: b = 1.77 +- 0.61 (65 exposures, 18 nights)
+NOT planned beforehand: only exposures of S/N 100 or more: b = 2.06 +- 0.68 (47 exposures, 16 nights)
+largest expected effects (star, exposure, length s, meter s, effect m/s, velocity, error, accepted, S/N, flags)
+  55 Cnc   HI.20060211.44367    498    435  -5.16   26146.97  4.09 False  313 moon
+  55 Cnc   HI.20111105.49523    498    422  -3.99   26139.76  4.70 False  214 
+  55 Cnc   HI.20071219.43107    329    284  -3.71   26163.95  4.49 False  267 
+  tau Cet  HI.20210122.19688    500    122  +3.42  -16539.49  6.59 True   95 
+  tau Cet  HI.20071219.15244    500    131  +3.40  -16566.71  5.17 True  247 twilight
+  tau Cet  HI.20210724.49113    310    278  -3.31  -16518.04  4.93 False  212 
+  55 Cnc   HI.20101229.40026    600    399  -3.10   26057.39  5.37 True  134 
+  tau Cet  HI.20161125.31549    477    328  -3.02  -16521.73  4.93 True  214 
+  55 Cnc   HI.20111105.50065    600    177  +2.91   26135.34  5.24 True  158 
+  55 Cnc   HI.20111105.50710    559    396  -2.86   26141.68  4.72 True  214 
+  tau Cet  HI.20210122.24560    500    117  +2.76  -16571.38  7.99 True   81 
+  tau Cet  HI.20210122.21873    500    357  -2.64  -16562.98  7.73 True   72 
+  55 Cnc   HI.20071219.41672    500    325  -2.25   26157.26  7.78 True   66 
+  tau Cet  HI.20210724.49519    205     21  +2.21  -16527.47  5.18 False  195 

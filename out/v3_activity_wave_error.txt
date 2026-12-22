@@ -1,0 +1,14 @@
+HD 75732: 30 nights, night-to-night scatter S 8.03%, H-alpha 0.82%
+  scale moved by -4.0 px: S changes by +0.008% (worst night 0.017%), H-alpha by -0.006% (worst 0.020%)
+  scale moved by -1.0 px: S changes by -0.008% (worst night 0.018%), H-alpha by -0.002% (worst 0.016%)
+  scale moved by -0.5 px: S changes by +0.007% (worst night 0.018%), H-alpha by -0.001% (worst 0.015%)
+  scale moved by +0.5 px: S changes by -0.006% (worst night 0.021%), H-alpha by +0.001% (worst 0.018%)
+  scale moved by +1.0 px: S changes by +0.009% (worst night 0.016%), H-alpha by +0.002% (worst 0.018%)
+  scale moved by +4.0 px: S changes by -0.010% (worst night 0.021%), H-alpha by +0.009% (worst 0.028%)
+HD 9407: 15 nights, night-to-night scatter S 1.51%, H-alpha 0.39%
+  scale moved by -4.0 px: S changes by -0.013% (worst night 0.032%), H-alpha by -0.007% (worst 0.014%)
+  scale moved by -1.0 px: S changes by -0.004% (worst night 0.030%), H-alpha by -0.002% (worst 0.003%)
+  scale moved by -0.5 px: S changes by +0.005% (worst night 0.031%), H-alpha by -0.001% (worst 0.001%)
+  scale moved by +0.5 px: S changes by +0.001% (worst night 0.036%), H-alpha by +0.001% (worst 0.007%)
+  scale moved by +1.0 px: S changes by +0.003% (worst night 0.036%), H-alpha by +0.002% (worst 0.008%)
+  scale moved by +4.0 px: S changes by +0.008% (worst night 0.046%), H-alpha by +0.011% (worst 0.019%)

@@ -183,6 +183,14 @@ class Batch(unittest.TestCase):
                 open(f, 'wb').write(raw[:5000001]); archive.download(row, d); self.assertEqual((len(n), os.path.getsize(f)), (1, len(raw))); nights.discard(d, [row]); self.assertEqual(os.listdir(d), ['other.txt'])
             finally: archive._get = old
 
+    def test_companion_star_and_changed_nights(self):
+        from iodc import archive, nights
+        s = dict(ra=133.14918, dec=28.3308, pmra=-485.7, pmdec=-233.5); r = lambda ra, dec: dict(koaid='HI.20071220.40060', ra=ra, dec=dec); self.assertLess(archive.separation(s, r('133.14912', '28.33103')), 20); self.assertGreater(archive.separation(s, r('133.17029', '28.31642')), 80)
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, '20071220.done'); json.dump(dict(files=['20071220_0.npz'], frames=['a', 'b'], science='v3.0'), open(f, 'w')); open(os.path.join(d, '20071220_0.npz'), 'w').close(); k = lambda *n: [dict(koaid=x) for x in n]
+            self.assertTrue(nights.is_done(d, '20071220', k('b', 'a'))); self.assertFalse(nights.is_done(d, '20071220', k('a'), False)); self.assertEqual(len(os.listdir(d)), 2); self.assertFalse(nights.is_done(d, '20071220', k('a'))); self.assertEqual(os.listdir(d), [])
+            json.dump(dict(files=[], frames=[], science='next'), open(f, 'w')); self.assertRaises(RuntimeError, nights.is_done, d, '20071220')
+
     def test_quiet_prints_no_names(self):
         import subprocess, sys
         from iodc.stages import read_csv

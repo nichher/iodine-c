@@ -1,0 +1,17 @@
+star velocity (km/s): error of the wavelength scale in px, mean and worst over 16 orders
+   -60: -0.010, 0.163   corr 0.51, segments 78
+   -30: -0.002, 0.134   corr 0.51, segments 79
+   -20: +0.021, 0.205   corr 0.51, segments 80
+   -10: +0.008, 0.174   corr 0.51, segments 79
+    +0: -0.035, 0.163   corr 0.50, segments 79
+   +10: +0.020, 0.051   corr 0.48, segments 78
+   +20: -0.020, 0.152   corr 0.51, segments 79
+   +30: +0.004, 0.056   corr 0.49, segments 79
+   +60: -0.001, 0.111   corr 0.50, segments 78
+largest change with velocity within +-30 km/s: mean of all orders 0.057 px, single order 0.194 px
+order 6 replaced by one without iodine: marked [6]
+cosmic ray in order 5 moves the scale by at most 0.0022 px
+order 0 without iodine in the reference: its scale changes by 0.022 px
+order 1 without iodine in the reference: its scale changes by 0.050 px
+order 14 without iodine in the reference: its scale changes by 0.014 px
+order 15 without iodine in the reference: its scale changes by 0.000 px

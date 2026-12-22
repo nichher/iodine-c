@@ -15,11 +15,12 @@ TEXT = {      # flag: (what it means, does the frame get left out)
     'moon': ('a bright Moon within 20 degrees: reflected sunlight may contaminate the spectrum', False),
     'cosmic_rays': ('unusually many damaged pixels were repaired', False),
     'wrong_target': ('the target name in the header does not fit the star', False),
+    'check_target': ('the telescope pointed more than 60 arcsec from the star: this may be another star (use --radius 60 to leave it out)', False),
     'check_time': ('the exposure time in the header is doubtful, so the time and the barycentric correction may be wrong (noticed only: the velocity is as the frozen rules give it)', False),
     'check_orders': ('an order of the spectrum seems out of place (noticed only: the velocity is as the frozen rules give it)', False),
     'check_wavelength': ('the wavelength scale rests on few iodine lines (noticed only: the velocity is as the frozen rules give it)', False),
     'check_pieces': ('the pieces of spectrum contradict each other: do not use this velocity (noticed only: it is as the frozen rules give it)', False),
-    'inconsistent': ('the pieces of spectrum contradict each other, as after a very short exposure: no velocity is given', True),
+    'inconsistent': ('the pieces of spectrum contradict each other (another star, or next to no light): no velocity is given', True),
     'few_chunks': ('fewer than half of the pieces of spectrum are usable: no velocity is given', True),
 }
 
@@ -40,6 +41,7 @@ def frame(q, star, limits=LIMITS):
     elif q['saturated'] > L['partly_saturated']: out.append('partly_saturated')
     if q['corr'] < L['corr']: out.append('order_match')
     if q.get('lost_orders'): out.append('check_orders' if rules.frozen() else 'lost_order')
+    if (q.get('sep') or 0) > 60: out.append('check_target')
     if rules.frozen() and not abs(q.get('time_doubt', 0.0)) < 5: out.append('check_time')
     if rules.frozen() and q.get('n_segments', 99) < 20: out.append('check_wavelength')
     if q['snr'] < L['snr_low']: out.append('low_snr')

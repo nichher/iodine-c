@@ -1,0 +1,5 @@
+HD 75732: 12 nights; change of the night velocity after the usual weighting of the pieces, common offset removed (m/s)
+  all orders +0.06 px: scatter 0.166, largest 0.437; -0.064 +0.102 -0.002 +0.020 +0.232 +0.071 +0.047 +0.002 -0.265 -0.437 -0.071 -0.007   pieces that move by more than 5 m/s: 3.5%
+  all orders -0.06 px: scatter 0.348, largest 0.656; -0.458 +0.632 -0.038 +0.083 -0.286 +0.038 +0.048 +0.122 -0.656 -0.134 -0.442 +0.373   pieces that move by more than 5 m/s: 3.4%
+  every order by its own, sd 0.10 px: scatter 0.305, largest 0.603; -0.014 -0.288 +0.037 +0.014 +0.603 +0.037 -0.501 -0.399 -0.204 -0.465 +0.103 +0.224   pieces that move by more than 5 m/s: 4.4%
+  all orders +0.2 px: scatter 0.295, largest 0.546; -0.375 -0.307 -0.018 +0.044 +0.413 +0.006 +0.324 +0.234 -0.335 -0.263 -0.006 +0.546   pieces that move by more than 5 m/s: 9.7%

@@ -8,7 +8,7 @@ E = lambda x: html.escape(str(x))
 CSS = """
 :root{color-scheme:light;--bg:#fff;--ink:#191919;--ink2:#5c5c5c;--grid:#e6e6e6;--axis:#b5b5b5;--s1:#257de0;--s2:#f47230;--s3:#00b894;--box:#f6f7f8;--warn:#8a4b00}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#191919;--ink:#efefef;--ink2:#a6a6a6;--grid:#333;--axis:#666;--s1:#338ced;--s2:#e76624;--s3:#00a888;--box:#232323;--warn:#f0b060}}
-*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:960px;padding:24px 16px 80px}
+*{box-sizing:border-box}td:first-child{white-space:nowrap}body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:960px;padding:24px 16px 80px}
 h1{font-size:1.9rem;margin:.2em 0}h2{font-size:1.3rem;margin:2.2em 0 .4em}h3{font-size:1rem;margin:1.4em 0 .2em}p{max-width:72ch}.sub{color:var(--ink2)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}.tile{background:var(--box);padding:12px 14px;border-radius:6px}.tile b{display:block;font-size:1.45rem;font-weight:600}.tile span{color:var(--ink2);font-size:.86rem}
 svg{width:100%;height:auto;display:block}svg text{fill:var(--ink2);font:12px system-ui,sans-serif}.ax{stroke:var(--axis)}.gr{stroke:var(--grid)}.p1{fill:var(--s1);stroke:var(--bg);stroke-width:1.5}.p2{fill:var(--bg);stroke:var(--s2);stroke-width:2}.e{stroke:var(--s1);opacity:.55}.e2{stroke:var(--s2);opacity:.7}.l1{stroke:var(--s1);fill:none;stroke-width:1.4}.l2{stroke:var(--s2);fill:none;stroke-width:2}.th{stroke:var(--ink2);stroke-dasharray:4 4}
@@ -27,7 +27,7 @@ class Plot:
     """A small SVG chart: points with errors, lines, thresholds; linear or logarithmic x."""
 
     def __init__(self, x, y, xlabel, ylabel, h=280, log=False, label=''):
-        self.w, self.h, self.L, self.R, self.T, self.B = 900, h, 62, 14, 12, 44; self.log = log; f = (lambda v: np.log10(np.asarray(v, float))) if log else (lambda v: np.asarray(v, float)); self.f = f
+        self.w, self.h, self.L, self.R, self.T, self.B = 900, h, 76, 14, 12, 44; self.log = log; f = (lambda v: np.log10(np.asarray(v, float))) if log else (lambda v: np.asarray(v, float)); self.f = f
         a, b = float(np.nanmin(f(x))), float(np.nanmax(f(x))); p = 0 if log else 0.03 * (b - a or 1); self.x0, self.x1 = a - p, b + p if b > a else a + 1; a, b = float(np.nanmin(y)), float(np.nanmax(y)); p = 0.06 * (b - a or 1); self.y0, self.y1 = a - p, b + p
         self.s = []; X = [10.0 ** k * m for k in range(-3, 6) for m in (1, 2, 5) if self.x0 <= np.log10(10.0 ** k * m) <= self.x1] if log else ticks(self.x0, self.x1, 7)
         for v in ticks(self.y0, self.y1, 5): self.s.append(f'<line class="gr" x1="{self.L}" x2="{self.w - self.R}" y1="{self.Y(v):.1f}" y2="{self.Y(v):.1f}"/><text x="{self.L - 6}" y="{self.Y(v) + 4:.1f}" text-anchor="end">{v:.6g}</text>')

@@ -17,7 +17,9 @@ Changed velocities (`--science v3.0`, the default)
 
 Found after the rules were frozen (only with `--science next`; the default raises a flag instead)
 - `EXPTIME` is wrong in some headers; version 2 is affected too. The middle of an exposure can be off by up to 250 s (about 9 m/s).
-- One nearly dark exposure made the errors of all exposures of a star ten times too large (only with `--per-exposure`; fixed there in both).
+- One exposure of another star (that companion) made the errors of all exposures of a star ten times too large (only with `--per-exposure`; fixed there in both).
+
+- Exposures of a neighbour star could be mixed in (55 Cnc B, 3.1 and 1.6 m/s on two nights). Use `--radius 60`; `next` does so by itself.
 
 Known problems
 - The night of the pixel flat changes velocities by 1.35 m/s rms on HD 9407. The default rule for choosing it depends on the cache.

@@ -1,0 +1,4 @@
+nights: frozen 15, ours 15, same exposures 15
+rv_ms    largest difference 0.094000 m/s, rms 0.051530
+err_ms   largest difference 0.079000 m/s, rms 0.061893
+bjd_tdb  largest difference 0.000000 d, rms 0.000000

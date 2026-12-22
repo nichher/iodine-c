@@ -10,6 +10,7 @@ import numpy as np
 from . import archive, data, hires, jobs, nights, newtemplate, rules
 
 SCHEMA = '3.0'
+NEAR = 60      # arcsec: 55 Cnc's companion star, 85 arcsec away, was observed too and must not be mixed in
 FRAME_MB, FLAT_FRAMES, SEC_FRAME, SEC_FIT = 17.7, 10, 4.5, 2.3      # raw file size; seconds per exposure besides download; CPU seconds per night and fitting pass
 
 
@@ -47,8 +48,8 @@ def atlas(cache):
 
 
 # ---------------------------------------------------------------- find
-def find(S, max_nights=None, start=None, end=None, dates=None):
-    L = archive.find(S.info, S.cache); N = sorted(L['iodine'])
+def find(S, max_nights=None, start=None, end=None, dates=None, within=None):
+    L = archive.find(S.info, S.cache, within=within or (None if rules.frozen() else NEAR)); N = sorted(L['iodine'])
     if dates: miss = [d for d in dates if d not in L['iodine']]; N = [d for d in N if d in dates]; [S.log(f'{d}: no supported public iodine exposure of this star') for d in miss]
     if start: N = [d for d in N if d >= start]
     if end: N = [d for d in N if d <= end]
@@ -67,7 +68,7 @@ def plan(S):
 
 def estimate(S, P, cores=1, mbps=2.5, niter=2, njobs=1):
     """Rough time and disk for what is still to do."""
-    todo = [d for d in P['nights'] if not os.path.exists(S.path('nights', d + '.done'))]; n = sum(len(P['nights'][d]) for d in todo); fl = 0; last = -10 ** 9
+    todo = [d for d in P['nights'] if not nights.is_done(S.path('nights'), d, P['nights'][d], False)]; n = sum(len(P['nights'][d]) for d in todo); fl = 0; last = -10 ** 9
     for d in sorted(todo):
         if nights._day(d) - last > nights.FLAT_DAYS: fl += FLAT_FRAMES; last = nights._day(d)
     t = 0 if os.path.exists(S.path('template.npz')) else 15; mb = FRAME_MB * (n + fl + t); dl = mb / mbps; ex = (n + t) * SEC_FRAME; fit = len(P['nights']) * SEC_FIT * (niter + 1) / max(cores, 1)
@@ -80,7 +81,7 @@ def extract(S, P, keep_raw=False, min_free_gb=1.0, activity=True, njobs=1, max_r
     number) does not depend on the number of jobs. Raw frames, also those that were in the raw folder
     before, are deleted when their night is stored. max_raw_gb: about how much of them may wait on the disk at one time."""
     atlas(S.cache); work = os.path.join(S.cache, 'work'); out = S.path('nights'); flat = {}
-    todo = [(d, sorted(rows, key=lambda r: r['koaid'])) for d, rows in sorted(P['nights'].items()) if not nights.is_done(out, d)]
+    todo = [(d, sorted(rows, key=lambda r: r['koaid'])) for d, rows in sorted(P['nights'].items()) if not nights.is_done(out, d, rows)]
     def room(d):
         if shutil.disk_usage(S.dir).free < min_free_gb * 1e9: raise RuntimeError(f'less than {min_free_gb} GB free on the disk: stopped before {d}. Free some space and run the same command again.')
     for d, rows in todo:

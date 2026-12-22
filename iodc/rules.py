@@ -10,7 +10,8 @@ What `next` does differently:
   3. an order out of place or without its iodine lines is not used; a frame whose wavelength scale rests on fewer than 20 parts of the spectrum is refused
   4. a night or exposure whose pieces of spectrum contradict each other gives no velocity
   5. template: hot stars through the same slit only; narrow slits first; the first exposure night with an instrument profile under 4 px
-  6. overscan: the first column is used too (below 0.001 m/s)"""
+  6. only exposures within 60 arcsec of the star (v3.0: 108 arcsec, which let in the companion star of 55 Cnc; --radius 60 does the same)
+  7. overscan: the first column is used too (below 0.001 m/s)"""
 import os
 
 NAMES = ('v3.0', 'next')

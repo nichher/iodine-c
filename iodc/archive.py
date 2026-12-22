@@ -133,14 +133,22 @@ def supported(r):
     return ''
 
 
-def find(star, cache, radius=0.03, max_age_days=30):
-    """All public object frames within `radius` degrees of the star. Returns dict(iodine={night: [rows]}, template={night: [rows]}, rejected={reason: n})."""
+def separation(star, r):
+    """Distance (arcsec) of the telescope position of a frame from the star, with the star's proper motion. Good pointings lie within about 50."""
+    import math
+    y = int(r['koaid'][3:7]) + int(r['koaid'][7:9]) / 12 - 2000; dec = star['dec'] + star['pmdec'] * y / 3.6e6; c = math.cos(math.radians(dec)); return 3600 * math.hypot((num(r['ra']) - star['ra'] - star['pmra'] * y / 3.6e6 / c) * c, num(r['dec']) - dec)
+
+
+def find(star, cache, radius=0.03, max_age_days=30, within=None):
+    """All public object frames within `radius` degrees of the star; within: nearer than this many arcsec. Returns dict(iodine={night: [rows]}, template={night: [rows]}, rejected={reason: n})."""
     ra, dec = star['ra'], star['dec']
     rows = cached(os.path.join(cache, f"frames_{key(star['name'])}.json"), lambda: tap(
         f"select {COLS} from koa_hires where contains(point('ICRS',ra,dec),circle('ICRS',{ra:.5f},{dec:.5f},{radius}))=1 and koaimtyp='object' order by koaid"), max_age_days)
     out = dict(iodine={}, template={}, rejected={})
     for r in rows:
-        why = supported(r)
+        why = supported(r); sep = separation(star, r)
+        if not why and within and sep > within: why = f'more than {within:g} arcsec from the star'
+        r['sep'] = round(sep, 1) if sep == sep else None
         if why: out['rejected'][why] = out['rejected'].get(why, 0) + 1; continue
         kind = 'iodine' if r['iodin'].upper().startswith('T') else 'template'; out[kind].setdefault(r['koaid'][3:11], []).append(r)
     return out
