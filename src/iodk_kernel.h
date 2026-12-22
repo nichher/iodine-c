@@ -340,7 +340,7 @@ IODK_FN double iodk_cost(const iodk_cfg *c, const iodk_chunk *k, int np, const d
     double s = 0;
     int i, j;
     for (i = 0; i < c->npix; i++) {
-        double r = (m[i] - k->flux[i]) * k->sw[i];
+        double r = k->sw[i] > 0 ? (m[i] - k->flux[i]) * k->sw[i] : 0;   /* a masked pixel (weight 0) may hold NaN: it must not reach the sum */
         s += r * r;
     }
     if (k->ps)
@@ -380,7 +380,7 @@ IODK_FN int iodk_fit(const iodk_cfg *c, const iodk_chunk *k, double *p, double *
     iodk_jac(c, k, w, p);
     for (it = 0; it <= c->maxiter; it++) {
         int accepted = 0, evaluated = 0;
-        for (i = 0; i < n; i++) w->res[i] = (w->m0[i] - k->flux[i]) * k->sw[i];
+        for (i = 0; i < n; i++) w->res[i] = k->sw[i] > 0 ? (w->m0[i] - k->flux[i]) * k->sw[i] : 0;
         for (a = 0; a < nv; a++) {
             double *ja = J + idx[a] * n;
             for (i = 0; i < n; i++) ja[i] *= k->sw[i];
@@ -502,7 +502,7 @@ IODK_FN int iodk_fit(const iodk_cfg *c, const iodk_chunk *k, double *p, double *
         int nu_ = 0;
         double fd = 0, red;
         for (i = 0; i < n; i++) {
-            double r = (w->m0[i] - k->flux[i]) * k->sw[i];
+            double r = k->sw[i] > 0 ? (w->m0[i] - k->flux[i]) * k->sw[i] : 0;
             fd += r * r;
             nu_ += k->sw[i] > 0;
         }

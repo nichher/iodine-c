@@ -10,6 +10,7 @@ that a full arc and flat calibration costs are not needed. The dispersion curve 
 (iodc/ref/hires_wave.npz) and is moved to the frame with a low-order polynomial."""
 import os
 import numpy as np
+from . import rules
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAIN = {'low': (1.9, 2.1, 2.1), 'high': (0.78, 0.86, 0.84)}      # e-/ADU of CCD 1 (blue), 2 (green), 3 (red); Keck's HIRES page, as in PypeIt
@@ -45,7 +46,7 @@ def read(path, det=2):
         except (KeyError, ValueError) as e: raise FrameError(f'the header does not say where the data lie on CCD {det}') from e
     if raw.shape[0] != 4096 or (y0, y1) != (1, 4096) or e0 > e1 or not (1 <= x0 < x1) or raw.shape[1] - x1 < 20:
         raise FrameError(f"CCD {det} has a layout this program does not know (image {raw.shape[1]} x {raw.shape[0]}, data {x0}:{x1},{y0}:{y1})")
-    raw = raw[:4076]; im = raw[:, x0 - 1:x1]; over = np.median(raw[:, x1:], 1, keepdims=True); sat = im > LINEAR_ADU; im = (im - over) * gain      # sections count from 1 and include both ends: column x1 (from 0) is the first of the overscan
+    raw = raw[:4076]; im = raw[:, x0 - 1:x1]; over = np.median(raw[:, x1 + rules.frozen():], 1, keepdims=True); sat = im > LINEAR_ADU; im = (im - over) * gain      # sections count from 1 and include both ends: column x1 (from 0) is the first of the overscan
     if d0 > d1: im, sat = im[:, ::-1], sat[:, ::-1]      # the overscan was taken off before turning the image, so its side is always the right one
     return im, np.clip(im, 0, None) + 3.1 ** 2, np.isfinite(im), sat
 
@@ -125,10 +126,10 @@ def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
             if x.std() < 0.02: continue
             s, c = _peak(_xcorr(S[k + best, a:b], x, lag)); P.append(((a + b) / n - 1, (k - 7.5) / 7.5, s - lag, c))
     P = np.array(P).reshape(-1, 4); u, v, s, c = P.T; good = c > 0.1; A = np.stack([np.ones_like(u), u, u ** 2, v, u * v], 1)
-    if good.sum() < MIN_SEGMENTS: raise FrameError(f'the iodine lines are seen in only {good.sum()} of {len(P)} parts of the spectrum: no wavelength scale can be made')
+    if good.sum() < MIN_SEGMENTS and not (rules.frozen() and good.any()): raise FrameError(f'the iodine lines are seen in only {good.sum()} of {len(P)} parts of the spectrum: no wavelength scale can be made')
     good &= np.abs(s - np.median(s[good])) < 15
     for _ in range(6):
-        if good.sum() < MIN_SEGMENTS: raise FrameError(f'only {good.sum()} of {len(P)} parts of the spectrum agree on the wavelength scale')
+        if good.sum() < MIN_SEGMENTS and not (rules.frozen() and good.any()): raise FrameError(f'only {good.sum()} of {len(P)} parts of the spectrum agree on the wavelength scale')
         q = np.linalg.lstsq(A[good] * c[good, None], s[good] * c[good], rcond=None)[0]; r = s - A @ q; sd = 1.4826 * np.median(np.abs(r[good])) + 0.02; good = np.abs(r) < 4 * sd
     wave = dispersion(q, n); x = np.arange(n)
     for k in used: sh = _shift(q, k, n); y = np.interp(x - sh, x, X[k]); corr[used.index(k)] = S[k + best] @ y / np.sqrt((S[k + best] @ S[k + best]) * (y @ y))      # correlation with the shifts removed
@@ -176,12 +177,20 @@ def midpoint(h0, exposure_meter=True):
       geometric          half the exposure time: no exposure meter reading, or not asked for
       geometric-refused  half the exposure time, because the reading lies outside the exposure or more than 30% of it from the middle
     That the card counts seconds from the start is tested in docs/midpoint.md."""
-    t = exposure_length(h0)
+    t = float(h0['EXPTIME']) if rules.frozen() else exposure_length(h0)
     if not exposure_meter: return 0.5 * t, 'geometric'
     try: m, n = float(h0['EXM0FWMP']), float(h0['EXM0SSUM'])
     except (KeyError, TypeError, ValueError): return 0.5 * t, 'geometric'
     if not n > 0: return 0.5 * t, 'geometric'
+    if rules.frozen(): return (min(m + 0.5, t), 'flux-weighted') if 0 < m < t else (0.5 * t, 'geometric')
     return (m + 0.5, 'flux-weighted') if 0 <= m < t and abs(m + 0.5 - 0.5 * t) <= max(MAX_OFF * t, 1.0) else (0.5 * t, 'geometric-refused')
+
+
+def time_doubt(h0):
+    """Seconds by which the middle of the exposure moves when the length is taken from the more careful rule; nan if the header contradicts itself."""
+    try: t = exposure_length(h0)
+    except FrameError: return float('nan')
+    return 0.5 * (t - float(h0['EXPTIME']))
 
 
 def times(h0, star, exposure_meter=False, koaid=None):
@@ -220,13 +229,14 @@ def extract(path, pixel_flat, atlas=None, like=None, activity=True):
         if np.ptp(off) > 2 or np.abs(np.median(off)) > 6: raise FrameError('orders do not line up with the iodine frame of the night')
         wave = like['wave'].copy(); q = dict(bad_orders=[], corr=np.nan, shift_px=like['shift_px'], shift_scatter_px=np.nan, n_segments=0, coef=like['coef'])
     f, e, tr = F[idx], S[idx], tr[idx]; off = tr[:, 2038] - reference()['trace'][:, 1]; lost = sorted(set(q['bad_orders']) | set(np.flatnonzero(np.abs(off - np.median(off)) > 3).tolist()))      # traces keep their spacing: one that is out of line is not the order it should be
-    if len(lost) > 3: raise FrameError(f'{len(lost)} of 16 orders are not where they should be')
-    f[lost] = np.nan; e[lost] = np.nan; r = np.arange(im.shape[0])[:, None]
+    if len(lost) > 3 and not rules.frozen(): raise FrameError(f'{len(lost)} of 16 orders are not where they should be')
+    if not rules.frozen(): f[lost] = np.nan; e[lost] = np.nan
+    r = np.arange(im.shape[0])[:, None]
     near = np.clip(np.round(tr[:, :, None]).astype(int) + np.arange(-2, 3), 0, im.shape[1] - 1); hit = sat[r, near].any(2)
     f = np.where(hit, np.nan, f); e = np.where(hit, np.nan, e)      # pixels above the linear range are not used
     with np.errstate(all='ignore'): snr = np.nanmedian(f / e, 1)
     out = dict(flux=f.astype(np.float32), err=e.astype(np.float32), wave=wave, trace=tr, coef=q['coef'], corr=q['corr'], shift_px=q['shift_px'], shift_scatter_px=q['shift_scatter_px'],
-               snr=float(np.nanmedian(snr)), lost_orders=lost, saturated=float(hit.mean()), repaired=int(rep[idx].sum()), background=float(np.median([_side_background(im, c) for c in tr]) * 9 / max(np.nanmedian(f), 1.0)),
+               snr=float(np.nanmedian(snr)), lost_orders=lost, n_segments=q['n_segments'], saturated=float(hit.mean()), repaired=int(rep[idx].sum()), background=float(np.median([_side_background(im, c) for c in tr]) * 9 / max(np.nanmedian(f), 1.0)),
                spatial_shift=float(np.median(tr[:, 2038] - reference()['trace'][:, 1])))
     if activity: out['activity'] = activity_orders(path, out['spatial_shift'], q['coef'])
     return out

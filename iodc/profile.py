@@ -4,7 +4,7 @@
    "settings": {"niter": {"value": 2, "why": "...", "measured": {...}}, ...}, "checksum": "sha256 of base and settings"}
 
 A choice may rest only on the spectrum and on the scatter between pieces of spectrum, never on the scatter of the velocities or on a
-published velocity. The automatic chooser is `choose`; until the version 3 chooser is merged it returns the version 2 settings."""
+published velocity. `choose` returns the version 3 settings, `v2` those of version 2."""
 import hashlib, json, os
 from . import pipeline
 
@@ -23,10 +23,10 @@ def v2(star):
 
 
 def choose(star, measured=None):
-    """Per-star chooser. `measured`: numbers from the star's own spectra (S/N, number of nights, line content, barycentric range)."""
-    try: from .chooser import choose as f      # supplied by the version 3 core
-    except ImportError: p = v2(star); p['measured'] = measured or {}; return p
-    return f(star, measured or {})
+    """The version 3 settings. `measured`: numbers from the star's own spectra (S/N, number of nights, line content, barycentric range).
+    On the tuning stars no rule that differs from star to star was better than one setting for all; the only choice left depends on the number of nights."""
+    p = v2(star); m = measured or {}; n = m.get('nights', 99); k = 2 if n >= 6 else 1 if n >= 4 else 0; p['base'] = 'v3.0'; p['measured'] = m
+    p['settings']['niter'] = dict(value=k, why='rounds of template improvement: two were better than none for every tuning star' if k == 2 else 'few nights, so the template can hardly be improved without the night being measured (a guard, not tested on real data)', measured=dict(nights=n) if m else {}); p['checksum'] = checksum(p); return p
 
 
 def options(p):

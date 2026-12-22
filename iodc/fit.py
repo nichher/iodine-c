@@ -22,9 +22,9 @@ def _slim(r): return {k: (r[k].astype(np.float32) if k in ('model', 'flux', 'sw'
 
 def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
     """niter rounds of template improvement; every night is measured with a template made without it.
-    With fewer than 5 nights the template is not improved. Returns one light result per night (chunk arrays), and the full template."""
+    With fewer than 4 nights the template is not improved. Returns one light result per night (chunk arrays), and the full template."""
     dates = [getattr(o, 'date', o.night) for o in O]; nd = len(set(dates))
-    if nd < 5 and niter: log(f'only {nd} nights: the template is used as it is, without improvement'); niter = 0
+    if nd < 4 and niter: log(f'only {nd} nights: the template is used as it is, without improvement'); niter = 0
     if cache:
         os.makedirs(cache, exist_ok=True); done = os.path.join(cache, 'template.pkl')
         if os.path.exists(done) and all(os.path.exists(os.path.join(cache, f'final_{o.night}.pkl')) for o in O): return [_keep(os.path.join(cache, f'final_{o.night}.pkl'), None) for o in O], _keep(done, None)
@@ -88,16 +88,39 @@ def spread(V, off):
     with np.errstate(all='ignore'): D = V - off; return combine.robust_sd(D, 1)
 
 
-def velocities(R, O, tem, star):
-    """Night velocities with errors. err_ms = formal error scaled so that its median equals the scatter between random halves of the pieces."""
+def halves3(V, n=20, seed=0):
+    """As halves(), in the form of version 3 (mean over the draws, one degree of freedom taken off)."""
+    rng = np.random.default_rng(seed); h = []
+    for _ in range(n):
+        g = rng.random(V.shape[1]) < .5; a = combine.chunk_series(np.where(g, V, np.nan), None)[0]; b = combine.chunk_series(np.where(g, np.nan, V), None)[0]; h.append(np.nanstd(a - b, ddof=1) / 2)
+    return float(np.mean(h))
+
+
+def air_scale(lam):
+    """lambda dn/dlambda of standard air (Edlen 1966) at lam (A). The fit applies the Doppler factor to air wavelengths, but it acts on vacuum
+    wavelengths, so fitted shifts are too large by about 1.1e-5 of their value: multiply them by 1 + air_scale."""
+    def n(l): s2 = (1e4 / l) ** 2; return 1 + 1e-8 * (8342.13 + 2406030 / (130 - s2) + 15997 / (38.9 - s2))
+    return lam * (n(lam + 0.5) - n(lam - 0.5))
+
+
+FLOOR = 1.0      # m/s added to every error in version 3 (quadrature): from the steady tuning stars, includes the jitter of quiet stars
+
+
+def velocities(R, O, tem, star, base='v3.0', drop_torn=True):
+    """Velocities with errors. Version 3: err = sqrt((s formal)^2 + 1^2) m/s, where s (1 to 3) makes the median formal error equal to the scatter
+    between random halves of the pieces; the air-wavelength correction is applied. base='v2': without that correction, no floor.
+    drop_torn: no velocity for rows whose pieces contradict each other; else they are only marked in `torn`."""
     from .stages import Unusable
     V = np.array([r['vel'] - r['dv'] for r in R]); dv = np.array([r['dv'] for r in R]); n = np.isfinite(V).sum(1); ok = n >= np.ceil(MIN_SHARE * V.shape[1])
     if ok.sum() < 1: raise Unusable('no night has enough usable pieces of spectrum')
     if ok.sum() < 3: raise Unusable(f'{ok.sum()} usable nights: at least 3 are needed to combine the pieces of spectrum')
+    if base != 'v2' and 'p' in R[0] and not star.get('invented'): lam = np.nanmedian(np.array([r['p'][:, core.W0] for r in R]), 0); V = V + np.array([r['vel'] for r in R]) * np.nan_to_num(air_scale(np.where(np.isfinite(lam), lam, 5500.0)))
     sp = np.full(len(R), np.nan); sp[ok] = spread(V[ok], combine.chunk_series(V[ok], None)[2]); torn = ok & (sp > MAX_SPREAD * np.nanmedian(sp))      # e.g. an exposure cut short: it would spoil the errors of all others
-    if (ok & ~torn).sum() >= 3: ok &= ~torn
-    else: torn[:] = False
-    v = np.full(len(R), np.nan); e = v.copy(); W = np.zeros_like(V); v[ok], e[ok], off, sig, W[ok] = combine.chunk_series(V[ok], None); hs = halves(V[ok]); f = max(1.0, hs / np.median(e[ok]))
+    if (ok & ~torn).sum() < 3: torn[:] = False
+    if drop_torn: ok &= ~torn
+    v = np.full(len(R), np.nan); e = v.copy(); W = np.zeros_like(V); v[ok], e[ok], off, sig, W[ok] = combine.chunk_series(V[ok], None)
+    if base == 'v2': hs = halves(V[ok]); f = max(1.0, hs / np.median(e[ok])); err = e * f; mid = np.nanmedian
+    else: hs = halves3(V[ok]) if ok.sum() > 3 else np.nan; f = round(float(np.clip(hs / np.median(e[ok]), 1.0, 3.0)), 3) if np.isfinite(hs) else 1.5; err = np.hypot(e * f, FLOOR); mid = np.nanmean
     jd = np.array([o.jd for o in O]); rv, bjd = _bary(jd, np.where(ok, v, 0) + dv, tem.voff, star); rv = np.where(ok, rv, np.nan)
     with np.errstate(all='ignore'): ph = np.sqrt(np.nansum((W * np.array([r['verr'] * r['photon'] for r in R])) ** 2, 1)) / W.sum(1); chi = np.array([np.nanmedian(1 / r['photon'] ** 2) for r in R])
-    return dict(bjd=bjd, rv=rv - np.nanmedian(rv), rv_absolute=float(np.nanmedian(rv)), err=e * f, err_formal=e, err_photon=ph, err_scale=f, half_split=hs, n_chunks=n, chi2=chi, ok=ok, torn=torn, V=V, off=off, sig=sig, W=W, dv=dv)
+    return dict(bjd=bjd, rv=rv - mid(rv), rv_absolute=float(mid(rv)), err=err, err_formal=e, err_photon=ph, err_scale=f, half_split=hs, n_chunks=n, chi2=chi, ok=ok, torn=torn, V=V, off=off, sig=sig, W=W, dv=dv)

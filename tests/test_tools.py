@@ -16,6 +16,18 @@ def cli(*a):
 
 
 class Frames(unittest.TestCase):
+    """The corrections made after the freeze (rules 'next'); test_frozen_rules checks that v3.0 does not use them."""
+
+    def setUp(self):
+        from iodc import rules
+        rules.use('next'); self.addCleanup(rules.use, 'v3.0')
+
+    def test_frozen_rules(self):
+        from iodc import flags, hires, rules
+        rules.use('v3.0'); h = dict(EXPTIME=0.6576, ELAPTIME=329, DATE_BEG='2007-12-19T11:58:27', DATE_END='2007-12-19T12:03:58', EXM0FWMP=95, EXM0SSUM=5000); self.assertEqual(hires.midpoint(h), (0.3288, 'geometric')); self.assertGreater(hires.time_doubt(h), 160); self.assertEqual(hires.midpoint(dict(h, EXPTIME=100)), (95.5, 'flux-weighted'))
+        q = dict(saturated=0, corr=.6, snr=200, shift_scatter_px=.2, background=.01, sun_alt=-50, moon_dist=90, moon_lit=.9, moon_alt=30, repaired=300, target='9407', time_doubt=164, n_segments=12, lost_orders=[3]); f = flags.frame(q, STAR); self.assertEqual(f, ['check_orders', 'check_time', 'check_wavelength']); self.assertEqual(flags.fatal(f), [])
+        with self.assertRaises(ValueError): rules.use('v9')
+
     def test_midpoint_says_what_it_used(self):
         from iodc import hires
         self.assertEqual(hires.midpoint(dict(EXPTIME=100, EXM0FWMP=61, EXM0SSUM=5000)), (61.5, 'flux-weighted'))
