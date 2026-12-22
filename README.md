@@ -24,6 +24,7 @@ All commands and limits: [docs/usage.md](docs/usage.md). Files: [docs/schema.md]
 
 Nine stars never used in development were chosen, and the method and the score were written down, before the stars were run once. The score d is the
 scatter of our night velocities minus the published ones of the same exposures (Teklu et al. 2025, A&A 702, A68). It contains the errors of both.
+It cannot show an error that both share, because both start from the same exposures, so it is not the accuracy of either.
 
 | steady star | nights | d (m/s) | d / our error bar |
 |---|---|---|---|

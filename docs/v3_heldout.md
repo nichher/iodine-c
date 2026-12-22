@@ -26,6 +26,18 @@ they are 1.7 times too small, as for the tuning star 55 Cnc. The cause is not kn
 
 An added signal of 10 m/s came back at 0.980 to 1.007 of its size.
 
+### What this score cannot show
+
+Both sets of velocities come from the same exposures. They share the star's own changes, the photon noise, the state of the instrument that night and the iodine cell.
+An error that both have does not appear in d. The test finds faults of this program; it does not measure how true the velocities are.
+
+A way to split the scatter (`python scripts/v3/shared_scatter.py`, `out/v3_shared_scatter.txt`; made after the score was known): on the six steady stars, pooled, our velocities
+scatter by 2.47 m/s and the published ones, on the same nights, by 2.39 m/s. Their correlation is 0.34, which means a shared part of about 1.4 m/s, and
+about 2.0 m/s that is ours alone and 1.9 m/s that is theirs alone. With 71 nights these parts are rough.
+
+Two more points against ourselves: the weights of the pieces of spectrum are made from the same nights that are scored, which can lower d a little; and
+the effect of the template night (about 2 m/s) is in none of the error bars.
+
 ## Three stars with a known planet
 
 | star | nights | d (m/s) | amplitude K, ours | K, published velocities, same nights | K, literature | outcome |
