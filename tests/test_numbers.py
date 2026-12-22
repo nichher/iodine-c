@@ -58,7 +58,7 @@ class Numbers(unittest.TestCase):
     def test_nothing_unfinished_or_private(self):
         for d, t in self.docs.items(): self.assertNotRegex(t, r'@[A-Z]+@|TODO|not released')
         for base, dirs, files in os.walk(common.ROOT):
-            dirs[:] = [x for x in dirs if x not in ('.git', 'build', 'dist', '__pycache__') and not x.endswith('.egg-info')]
+            dirs[:] = [x for x in dirs if x not in ('.git', 'build', 'dist', '__pycache__') and not x.endswith('.egg-info') and not os.path.exists(os.path.join(base, x, 'pyvenv.cfg'))]
             for f in files:
                 if f.endswith(('.py', '.md', '.txt', '.toml', '.cff', '.yml', '.json', '.csv', '.sh')) and f != 'test_numbers.py': self.assertNotRegex(open(os.path.join(base, f), encoding='utf-8').read(), r'/home/[a-z]|/root/', os.path.join(base, f))
 
