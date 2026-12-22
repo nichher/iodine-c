@@ -1,0 +1,10 @@
+2026-12-22T08:49:56Z v1 (tune nights, LOO)        | 75732 8.29 (hs 7.6 f 4.8) | 10700 10.67 (hs 6.2 f 3.6) | 185144 4.02 (hs 7.2 f 2.7) | 9407 4.44 (hs 5.7 f 2.6) | pooled 7.71 steady3 7.40
+2026-12-22T08:59:51Z i1 spikes+smooth8            | 75732 7.87 (hs 6.7 f 4.0) | 10700 8.69 (hs 4.9 f 3.3) | 185144 4.16 (hs 6.2 f 2.6) | 9407 3.87 (hs 5.3 f 2.4) | pooled 6.83 steady3 6.24
+2026-12-22T09:50:12Z extract2 + v1 method         | 10700 3.10 (hs 3.5 f 2.3) | 9407 3.58 (hs 3.7 f 1.5) | pooled 3.32 steady3 3.32
+2026-12-22T09:52:06Z i1 spikes+smooth8 (v1 extr.) | 75732 7.87 (hs 6.7 f 4.0) | 10700 8.69 (hs 4.9 f 3.3) | 185144 4.16 (hs 6.2 f 2.6) | 9407 3.87 (hs 5.3 f 2.4) | pooled 6.83 steady3 6.24
+2026-12-22T10:00:40Z extract2, template iteration 1 | 10700 3.10 (hs 3.5 f 2.3) | 9407 3.58 (hs 3.7 f 1.5) | pooled 3.32 steady3 3.32
+2026-12-22T10:00:51Z extract2, template iteration 2 | 10700 3.18 (hs 2.9 f 1.9) | 9407 2.11 (hs 3.0 f 1.4) | pooled 2.76 steady3 2.76
+2026-12-22T10:01:01Z extract2, template iteration 3 | 10700 2.82 (hs 2.9 f 1.7) | 9407 2.44 (hs 2.9 f 1.4) | pooled 2.66 steady3 2.66
+2026-12-22T10:13:04Z extract2, template iteration 1 | 75732 7.02 (hs 5.2 f 3.6) | 10700 3.10 (hs 3.5 f 2.3) | 185144 1.43 (hs 3.2 f 1.4) | 9407 3.58 (hs 3.7 f 1.5) | pooled 4.68 steady3 2.87
+2026-12-22T10:13:31Z extract2, template iteration 2 | 75732 4.46 (hs 4.3 f 2.8) | 10700 3.18 (hs 2.9 f 1.9) | 185144 2.51 (hs 2.8 f 1.5) | 9407 2.11 (hs 3.0 f 1.4) | pooled 3.38 steady3 2.68
+2026-12-22T10:14:02Z extract2, template iteration 3 | 75732 3.94 (hs 3.7 f 2.5) | 10700 2.82 (hs 2.9 f 1.7) | 185144 2.83 (hs 3.0 f 1.5) | 9407 2.44 (hs 2.9 f 1.4) | pooled 3.18 steady3 2.71

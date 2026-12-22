@@ -1,0 +1,547 @@
+diff --git a/pipe_lib.py b/pipe_lib.py
+index 6704a4e..805dc65 100644
+--- a/pipe_lib.py
++++ b/pipe_lib.py
+@@ -15,6 +15,12 @@ from progressbar import ProgressBar
+ import logging
+ import sys
+ 
++# Review fix switch: correct the Chauvenet outlier test in model_all_chunks.
++# Off by default so that patching a running pipeline never mixes old and new fits;
++# PYODINE_FIX_CHAUVENET=1 enables it (changes RVs: outlier pixels get rejected, as the
++# parameter files intend). Refit all observations of a star with the same setting.
++FIX_CHAUVENET = os.environ.get('PYODINE_FIX_CHAUVENET', '0') == '1'
++
+ 
+ def model_all_chunks(chunks, chunk_weight, fitter, lmfit_params, 
+                      tellurics=None, use_chauvenet=True, compute_redchi2=True, 
+@@ -96,12 +102,31 @@ def model_all_chunks(chunks, chunk_weight, fitter, lmfit_params,
+         if len(bad_pix[0]) > 0:
+             ch_w[bad_pix[0]] = 0.
+         
++        # Review fix: skip chunks whose deconvolved template chunk is not finite
++        # (all-NaN template chunks otherwise fail inside lmfit after flooding
++        # the error log); they are returned as failed fits (NaN parameters).
++        tmpl = getattr(fitter.model, 'stellar_template', None)
++        if tmpl is not None and not np.all(np.isfinite(tmpl[i].flux)):
++            logging.warning('Chunk {}: template chunk not finite - skipped.'.format(i))
++            fitting_failed.append(i)
++            result = fitter.LmfitResult(chunk, fitter.model, None, chunk_ind=i)
++            results.append(result)
++            if compute_redchi2:
++                red_chi_sq[i] = 0.
++            chunk_w.append(ch_w)
++            if use_progressbar:
++                bar.update(i+1)
++            continue
++        
+         # Now model the chunk
+         try:
+             result = fitter.fit(chunk, lmfit_params[i], weight=ch_w, chunk_ind=i)
+             if result.lmfit_result is not None and use_chauvenet is True:
+                 mask, mask_true, mask_false = pyodine.lib.misc.chauvenet_criterion(result.residuals)
+-                if any(mask)==False:
++                # Review fix (bug): `any(mask)==False` is only True when *every*
++                # pixel fails the criterion, so outlier pixels were never
++                # rejected. Refit when *any* pixel fails (as intended/dop code).
++                if (not np.all(mask)) if FIX_CHAUVENET else (any(mask)==False):
+                     logging.info('Fit again, reject outliers... (chunk {})'.format(i))
+                     chauvenet_outliers.append([i, chunk])
+                     ch_w[mask_false] = 0.
+@@ -117,8 +142,11 @@ def model_all_chunks(chunks, chunk_weight, fitter, lmfit_params,
+         # Compute manual red. Chi2
+         if compute_redchi2:
+             if result.lmfit_result is not None:
++                # (review fix: count the pixels actually used, i.e. also those
++                #  rejected by the Chauvenet criterion above)
++                n_used = np.count_nonzero(ch_w > 0.) if FIX_CHAUVENET else (len(chunk) - len(bad_pix[0]))
+                 rchi2 = np.sum(ch_w * result.residuals**2) / \
+-                        (len(chunk) - len(bad_pix[0]) - result.lmfit_result.nvarys) # divided by degrees of freedom
++                        (n_used - result.lmfit_result.nvarys) # divided by degrees of freedom
+                 if rchi2 < 0.:
+                     rchi2 = 0.
+             else:
+@@ -333,7 +361,8 @@ def create_analysis_plots(fit_results, save_dir, run_id=None, tellurics=None,
+             plt.vlines(nan_rchi_fit, ymin=0.35, ymax=0.6, 
+                        color='g', label='NaN fitted red. Chi**2')
+             if len(chauvenet_outliers) != 0:
+-                plt.vlines(chauvenet_outliers[:][0], ymin=0.65, ymax=0.9, 
++                # (review fix: [:][0] is the first [index, chunk] pair, not the list of indices)
++                plt.vlines([co[0] for co in chauvenet_outliers], ymin=0.65, ymax=0.9, 
+                            color='k', label='Chauvenet outliers')
+             if nr_chunks_order and nr_orders:
+                 plt.vlines([nr_chunks_order*o for o in range(nr_orders)],
+diff --git a/pyodine/chunks.py b/pyodine/chunks.py
+index 79ec985..02eea44 100644
+--- a/pyodine/chunks.py
++++ b/pyodine/chunks.py
+@@ -166,7 +166,7 @@ def auto_wave_comoving(obs, temp, padding=0, orders=None,
+     
+     # Calculate barycentric velocity shift between template and observation
+     # (or use the shift supplied as argument to this function)
+-    if isinstance(delta_v, float):
++    if isinstance(delta_v, (int, float)) and not isinstance(delta_v, bool):  # (review fix: 0 is an int)
+         init_dv = delta_v
+     else:
+         init_dv = (temp.bary_vel_corr - obs.bary_vel_corr)
+diff --git a/pyodine/components.py b/pyodine/components.py
+index b4b1501..225b0d2 100644
+--- a/pyodine/components.py
++++ b/pyodine/components.py
+@@ -38,7 +38,7 @@ class Spectrum:
+     
+     """
+     def __init__(self, flux, wave=None, cont=None):
+-        if not any(flux):
++        if not np.any(flux):
+             raise NoDataError('Invalid flux vector!')
+         self.flux = flux
+         self.wave = wave
+diff --git a/pyodine/fitters/lmfit_wrapper.py b/pyodine/fitters/lmfit_wrapper.py
+index d18a985..9f33b01 100644
+--- a/pyodine/fitters/lmfit_wrapper.py
++++ b/pyodine/fitters/lmfit_wrapper.py
+@@ -1,6 +1,12 @@
+ import numpy as np
+ import lmfit
+ import logging
++import os
++
++# Review addition (default: unchanged behaviour): PYODINE_LEASTSQ_TOL=1e-10 sets leastsq
++# ftol and xtol (MINPACK default 1.49e-8) for convergence experiments.
++_TOL = os.environ.get('PYODINE_LEASTSQ_TOL')
++FIT_KWS = dict(ftol=float(_TOL), xtol=float(_TOL)) if _TOL else {}
+ 
+ from .base import Fitter, FitResult
+ from ..models.base import ParameterSet
+@@ -104,7 +110,7 @@ class LmfitWrapper(Fitter):
+             params = self.convert_params(lmfit_params, from_lmfit=True)
+             self.model.eval(chunk, params, require='full', chunk_ind=chunk_ind)
+             # Carry out the fit
+-            lmfit_result = lmfit.minimize(func, lmfit_params, args=[chunk.pix, weight, chunk_ind]) #, xtol=1.e-7)
++            lmfit_result = lmfit.minimize(func, lmfit_params, args=[chunk.pix, weight, chunk_ind], **FIT_KWS) #, xtol=1.e-7)
+             # Make sure that the fitted parameters are consistent with
+             # template and iodine atlas coverage
+             new_params = self.convert_params(lmfit_result.params, from_lmfit=True)
+@@ -152,7 +158,7 @@ class LmfitWrapper(Fitter):
+                 else:
+                     return np.nanstd(self.residuals/self.fitted_spectrum.flux)
+             else:
+-                return np.NaN
++                return np.nan
+ 
+         @property
+         def params(self):
+@@ -160,7 +166,7 @@ class LmfitWrapper(Fitter):
+             if self.lmfit_result is not None:
+                 return LmfitWrapper.convert_params(self.lmfit_result.params, from_lmfit=True)
+             else:
+-                return ParameterSet({p: np.NaN for p in self.model.all_param_names})
++                return ParameterSet({p: np.nan for p in self.model.all_param_names})
+ 
+         @property
+         def errors(self):
+@@ -169,7 +175,7 @@ class LmfitWrapper(Fitter):
+                 lp = self.lmfit_result.params
+                 return {p: lp[p].stderr for p in lp}
+             else:
+-                return {p: np.NaN for p in self.model.all_param_names}
++                return {p: np.nan for p in self.model.all_param_names}
+ 
+         @property
+         def init_params(self):
+@@ -186,7 +192,7 @@ class LmfitWrapper(Fitter):
+                 return params
+             else:
+                 return ParameterSet(
+-                    {p: np.NaN for p in self.model.all_param_names}
++                    {p: np.nan for p in self.model.all_param_names}
+                 )
+ 
+         @property
+@@ -203,7 +209,7 @@ class LmfitWrapper(Fitter):
+             if self.lmfit_result is not None:
+                 return self.lmfit_result.redchi
+             else:
+-                return np.NaN
++                return np.nan
+ 
+         @property
+         def neval(self):
+diff --git a/pyodine/lib/misc.py b/pyodine/lib/misc.py
+index 354b216..75b2c44 100644
+--- a/pyodine/lib/misc.py
++++ b/pyodine/lib/misc.py
+@@ -223,8 +223,8 @@ def rebin(wold, sold, wnew):
+ 
+         dw   = 0.5 * (wnew[2:] - wnew[:-2])        # Local pixel scale
+ 
+-        pre  = np.float(2.0 * dw[0] - dw[1])
+-        post = np.float(2.0 * dw[nnew - 3] - dw[nnew - 4])
++        pre  = float(2.0 * dw[0] - dw[1])
++        post = float(2.0 * dw[nnew - 3] - dw[nnew - 4])
+ 
+         dw   = np.append(dw[::-1], pre)[::-1]
+         dw   = np.append(dw, post)
+@@ -232,7 +232,7 @@ def rebin(wold, sold, wnew):
+ 
+         # Loop thru subpixels
+         for i in range(0, xfac):
+-            w[:, i] = wnew + dw * (np.float(2 * i + 1) / (2 * xfac) - 0.5)   # pixel centers in W
++            w[:, i] = wnew + dw * (float(2 * i + 1) / (2 * xfac) - 0.5)   # pixel centers in W
+ 
+         nig  = nnew * xfac			# Elements in interpolation grid
+         w    = np.reshape(w, nig)   # Make into 1-D
+@@ -243,12 +243,17 @@ def rebin(wold, sold, wnew):
+ 
+         # dum    = interp1d( wold, sold, kind='cubic' ) # Very slow!
+         # fill_value in interp1d added to deal with w-values just outside the interpolation range
+-        dum    = interp1d(wold, sold, fill_value="extrapolate")
+-        s      = dum(w)
+-        s      = s / xfac				# take average in each pixel
+-        sdummy = s.reshape(nnew, xfac)
+-        snew   = xfac * idl_rebin(sdummy, [nnew, 1])
+-        snew   = np.reshape(snew, nnew)
++        # Review fix: np.interp is the same linear interpolation without the
++        # interp1d object construction; keep interp1d only when extrapolation
++        # is actually needed (np.interp would clamp instead).
++        if w[0] >= wold[0] and w[-1] <= wold[-1]:
++            s  = np.interp(w, wold, sold)
++        else:
++            dum    = interp1d(wold, sold, fill_value="extrapolate")
++            s      = dum(w)
++        # (review fix: the original divided by xfac, averaged twice through
++        #  idl_rebin and multiplied by xfac again; this is the same pixel mean)
++        snew   = s.reshape(nnew, xfac).mean(axis=1)
+ 
+     return snew
+ 
+diff --git a/pyodine/models/base.py b/pyodine/models/base.py
+index 71795b2..6f04b5d 100644
+--- a/pyodine/models/base.py
++++ b/pyodine/models/base.py
+@@ -102,12 +102,21 @@ class DynamicModel(Model):
+             osample_factor = self.osample_factor
+         if conv_width is None:
+             conv_width = self.conv_width
++        lsf_params = params.filter('lsf')
++        # Review fix: the numerical Jacobian perturbs one parameter at a time,
++        # so most model calls reuse the previous LSF. Memoize the last LSF
++        # (identical inputs -> identical output).
++        key = (osample_factor, conv_width, tuple(sorted(lsf_params.items())))
++        last = self.__dict__.get('_lsf_last')
++        if self.lsf_array is None and last is not None and last[0] == key:
++            return last[1], last[2]
+         x = self.lsf_model.generate_x(osample_factor, conv_width)
+-        
++
+         if self.lsf_array is None:
+-            lsf = self.lsf_model.eval(x, params.filter('lsf'))
++            lsf = self.lsf_model.eval(x, lsf_params)
++            self.__dict__['_lsf_last'] = (key, x, lsf)
+         else:
+-            lsf = self.lsf_model.eval(self.lsf_array, params.filter('lsf'))
++            lsf = self.lsf_model.eval(self.lsf_array, lsf_params)
+         return x, lsf
+     
+     
+diff --git a/pyodine/models/lsf.py b/pyodine/models/lsf.py
+index 2b038ff..ab19f7f 100644
+--- a/pyodine/models/lsf.py
++++ b/pyodine/models/lsf.py
+@@ -322,8 +322,8 @@ class MultiGaussian(LSFModel, StaticModel):
+ 
+         # Multigauss function
+         def func(x):
+-            xarr = np.repeat([x], len(a), axis=0)
+-            f = np.sum(a * np.exp(-0.5 * ((np.transpose(xarr) - cls.pars_dict['positions']) 
++            # (review fix: broadcasting instead of building a repeated copy of x)
++            f = np.sum(a * np.exp(-0.5 * ((np.asarray(x)[:, None] - cls.pars_dict['positions'])
+                                             / cls.pars_dict['sigmas'])**2.), axis=1)
+             f[np.where(f < 0.0)] = 0.0
+             return f
+diff --git a/pyodine/models/spectrum.py b/pyodine/models/spectrum.py
+index 5304413..6cfe6ed 100644
+--- a/pyodine/models/spectrum.py
++++ b/pyodine/models/spectrum.py
+@@ -5,6 +5,7 @@ import sys
+ 
+ from ..lib.misc import rebin, osample
+ from .base import DynamicModel, ParameterSet
++from ..components import NoDataError
+ 
+ 
+ class SimpleModel(DynamicModel):
+@@ -40,6 +41,62 @@ class SimpleModel(DynamicModel):
+         params.add(self.cont_model.guess_params(chunk), prefix='cont')
+         return params
+ 
++    # ------------------------------------------------------------------
++    # Review fix: caches for quantities that do not depend on the fitted
++    # parameters (results are identical to the original per-call work,
++    # up to floating-point rounding).
++    # ------------------------------------------------------------------
++    def _pix_fine(self, chunk):
++        """Oversampled padded pixel vector of a chunk (cached on the chunk)."""
++        cache = chunk.__dict__.get('_pix_fine_cache')
++        if cache is not None and cache[0] == self.osample_factor:
++            return cache[1]
++        if getattr(chunk, 'padding', 0) and hasattr(chunk, 'abspix'):
++            n = int((chunk.abspix[-1] + chunk.padding) - (chunk.abspix[0] - chunk.padding) + 1)
++            pix = np.arange(-(n // 2), n - n // 2)
++        else:
++            pix = chunk.padded.pix
++        pix_fine = osample(pix, self.osample_factor)
++        chunk.__dict__['_pix_fine_cache'] = (self.osample_factor, pix_fine)
++        return pix_fine
++
++    def _iodine_tck(self, wave_start, wave_stop, require=None):
++        """Spline of the mean-normalized iodine atlas segment covering
++        [wave_start, wave_stop]; same segment selection and errors as
++        :meth:`Spectrum.get_wavelength_range`."""
++        atlas = self.iodine_atlas
++        coverage = float(atlas.check_wavelength_range(wave_start, wave_stop))
++        # (same tests as np.isclose(coverage, x) with rtol=1e-5, atol=1e-8)
++        if require == 'full' and not abs(coverage - 1.0) <= 1e-8 + 1e-5:
++            raise NoDataError('Not enough data to cover wavelength range!')
++        elif abs(coverage) <= 1e-8:
++            raise NoDataError('No data in requested wavelength range!')
++        w = atlas.wave
++        first = np.searchsorted(w, wave_start, side='right') - 1 if wave_start >= w[0] else 0
++        last = np.searchsorted(w, wave_stop, side='left') if wave_stop <= w[-1] else len(w)
++        key = (int(first), int(last))
++        cache = self.__dict__.setdefault('_iod_tck_cache', {})
++        tck = cache.get(key)
++        if tck is None:
++            flux = atlas.flux[first:last + 1]
++            if not np.any(flux):
++                raise NoDataError('Invalid flux vector!')
++            if len(cache) > 20000:
++                cache.clear()
++            tck = splrep(w[first:last + 1], flux / np.mean(flux), s=0)
++            cache[key] = tck
++        return tck
++
++    def _template_tck(self, chunk_ind):
++        """Spline of the mean-normalized (unshifted) template chunk."""
++        cache = self.__dict__.setdefault('_tem_tck_cache', {})
++        tck = cache.get(chunk_ind)
++        if tck is None:
++            tem = self.stellar_template[chunk_ind]
++            tck = splrep(tem.wave, tem.flux / np.mean(tem.flux), s=0)
++            cache[chunk_ind] = tck
++        return tck
++
+     def eval(self, chunk, params, require=None, chunk_ind=None):#, lsf_fixed=None):
+         """Evaluate model for one :class:`Chunk` using a given 
+         :class:`ParameterSet`
+@@ -68,9 +125,11 @@ class SimpleModel(DynamicModel):
+ 
+         # Generate the "fine" wavelength grid, used for convolution.
+         # Extends beyond the chunk limits as defined by chunk.padding.
+-        pix_fine = osample(chunk.padded.pix, self.osample_factor)
++        # (review fix: the padded pixel grid depends only on the chunk, so it
++        #  is cached instead of building a new padded Chunk on every call)
++        pix_fine = self._pix_fine(chunk)
+         wave_fine = self.wave_model.eval(pix_fine, wave_params)
+-        
++
+         # Evaluate the continuum model
+         cont_obs = self.cont_model.eval(chunk.pix, cont_params)
+ 
+@@ -78,27 +137,16 @@ class SimpleModel(DynamicModel):
+         ## IODINE:
+         #######################################################################
+ 
+-        # Load iodine atlas
+-        iod = self.iodine_atlas.get_wavelength_range(
+-            wave_fine[0],
+-            wave_fine[-1],
+-            require=require
+-        )
+-        
+-        # Ensure "normalization" to mean value 1.0
+-        # FIXME: Normalization might depend on selected wavelength range?
+-        flux_iod = iod.flux / np.mean(iod.flux)
+-        
+-        # Scale depth of iodine atlas
+-        flux_iod = params['iod_depth'] * (flux_iod - 1.0) + 1.0
+-        
+-        # Interpolate iodine atlas to the fine grid
+-        # (Extrapolation may happen, but if keyword `require` is set to 'full',
+-        #  the iodine atlas will only load if it covers the full wavelength range)
+-        tck = splrep(iod.wave, flux_iod, s=0)
+-        iod_fine = splev(wave_fine, tck, der=0)
+-        
+-        if any(np.isnan(iod_fine)):
++        # Review fix: the cubic interpolating spline (s=0) is linear in the
++        # data and reproduces constants exactly, so
++        #   spline(d*(f/mean - 1) + 1) == d*(spline(f/mean) - 1) + 1.
++        # The spline of the normalized atlas segment is therefore built once per
++        # atlas segment (same first/last atlas pixel and same mean as before)
++        # and cached, instead of re-fitting ~600 atlas points on every call.
++        tck = self._iodine_tck(wave_fine[0], wave_fine[-1], require)
++        iod_fine = params['iod_depth'] * (splev(wave_fine, tck, der=0) - 1.0) + 1.0
++
++        if np.isnan(iod_fine).any():
+                 logging.error('NaN value detected in iodine function.')
+ 
+         #######################################################################
+@@ -112,7 +160,7 @@ class SimpleModel(DynamicModel):
+             # Calculate relativistic doppler factor
+             beta = params['velocity'] / 299792458.
+             doppler = np.sqrt((1. + beta) / (1. - beta))
+-            
++
+             if chunk_ind is None:
+                 # Fetch the relevant part of the template
+                 # (padded wavelength range with velocity shift)
+@@ -121,25 +169,29 @@ class SimpleModel(DynamicModel):
+                     wave_fine[-1] / doppler,
+                     require=require
+                 )
++
++                # Ensure "normalization" to mean value 1.0
++                # FIXME: Do something more sophisticated here
++                flux_tem = tem.flux / np.mean(tem.flux)
++
++                # Scale depth of stellar template
++                flux_tem = params['tem_depth'] * (flux_tem - 1.0) + 1.0
++
++                # Interpolate shifted stellar template to the fine grid
++                tck = splrep(tem.wave * doppler, flux_tem, s=0)
++                tem_fine = splev(wave_fine, tck, der=0)
+             else:
+-                tem = self.stellar_template[chunk_ind]
+-
+-            # Ensure "normalization" to mean value 1.0
+-            # FIXME: Do something more sophisticated here
+-            flux_tem = tem.flux / np.mean(tem.flux)
+-
+-            # Scale depth of stellar template
+-            flux_tem = params['tem_depth'] * (flux_tem - 1.0) + 1.0
+-
+-            # Interpolate shifted stellar template to the fine grid
+-            # (Extrapolation may happen, but if keyword `require` is set to
+-            #  'full', the iodine atlas will only load if it covers the full
+-            #  wavelength range)
+-            tck = splrep(tem.wave * doppler, flux_tem, s=0)
+-            tem_fine = splev(wave_fine, tck, der=0)
+-            if any(np.isnan(tem_fine)):
++                # Review fix: the template chunk is fixed, so its normalized
++                # spline is built once per chunk. A spline through
++                # (x*D, y) evaluated at w equals the spline through (x, y)
++                # evaluated at w/D (B-splines are invariant under scaling of
++                # knots and argument), and the depth scaling is linear (above).
++                tck = self._template_tck(chunk_ind)
++                tem_fine = params['tem_depth'] * (
++                    splev(wave_fine / doppler, tck, der=0) - 1.0) + 1.0
++            if np.isnan(tem_fine).any():
+                 logging.error('NaN value detected in template function.')
+-        
++
+         #######################################################################
+         ## LSF
+         #######################################################################
+@@ -155,15 +207,15 @@ class SimpleModel(DynamicModel):
+         """
+         
+         x_lsf, lsf = self.eval_lsf(params)
+-        
++
+         #######################################################################
+         ## CONVOLUTION:
+         #######################################################################
+ 
+         # Convolve the model with the LSF
+         spec_fine = np.convolve(iod_fine * tem_fine, lsf, 'same')
+-        
+-        if any(np.isnan(spec_fine)):
++
++        if np.isnan(spec_fine).any():
+             logging.error('NaN value detected in oversampled model function.')
+             logging.error(params)
+             logging.error('Evaluated LSF:')
+@@ -243,7 +295,7 @@ class SimpleModel(DynamicModel):
+         #  the iodine atlas will only load if it covers the full wavelength range)
+         tck = splrep(iod.wave, flux_iod, s=0)
+         iod_fine = splev(wave_fine, tck, der=0)
+-        if any(np.isnan(iod_fine)):
++        if np.isnan(iod_fine).any():
+                 logging.error('NaN value detected in iodine function.')
+ 
+         #######################################################################
+@@ -281,7 +333,7 @@ class SimpleModel(DynamicModel):
+         #  wavelength range)
+         tck = splrep(tem.wave * doppler, flux_tem, s=0)
+         tem_fine = splev(wave_fine, tck, der=0)
+-        if any(np.isnan(tem_fine)):
++        if np.isnan(tem_fine).any():
+             logging.error('NaN value detected in template function.')
+         
+         #######################################################################
+@@ -307,7 +359,7 @@ class SimpleModel(DynamicModel):
+         # Convolve the model with the LSF
+         spec_fine = np.convolve(iod_fine * tem_fine, lsf, 'same')
+         
+-        if any(np.isnan(spec_fine)):
++        if np.isnan(spec_fine).any():
+             logging.error('NaN value detected in oversampled model function.')
+         
+         # Resample back to original grid, given by wavelength
+diff --git a/pyodine/timeseries/base.py b/pyodine/timeseries/base.py
+index 2b1361d..17eaf61 100644
+--- a/pyodine/timeseries/base.py
++++ b/pyodine/timeseries/base.py
+@@ -113,8 +113,17 @@ class CombinedResults():
+             if not isinstance(ref_vel, (float, int)):
+                 ref_vel = 0.
+             
+-            rv_absolute = np.array(self.timeseries['rv']) + temp_vel + ref_vel
+-            z_absolute  = rv_absolute / _c
++            # Review fix (bug): the fitted 'rv' is the relativistic velocity of
++            # the Doppler factor D = sqrt((1+b)/(1-b)) applied to the template
++            # (models/spectrum.py), and the template velocity is a redshift
++            # (spectrum = reference * (1 + v/c)). The absolute redshift is
++            # therefore 1 + z = D * (1 + (temp_vel + ref_vel)/c), not the sum
++            # of the velocities / c (error ~ rv*temp_vel/c + rv**2/(2c), i.e.
++            # up to a few m/s, correlated with the barycentric velocity).
++            beta = np.array(self.timeseries['rv']) / _c
++            z_absolute  = np.sqrt((1. + beta) / (1. - beta)) * \
++                (1. + (temp_vel + ref_vel) / _c) - 1.
++            rv_absolute = z_absolute * _c
+             
+             #print(rv_absolute)
+             
+diff --git a/pyodine_model_observations.py b/pyodine_model_observations.py
+index d28bcd0..e309e8b 100644
+--- a/pyodine_model_observations.py
++++ b/pyodine_model_observations.py
+@@ -378,8 +378,11 @@ def model_single_observation(utilities, Pars, obs_file, temp_file,
+             ###########################################################################
+             
+             # For which chunks could uncertainties not be estimated?! (Why?)
++            # (review fix: test lmfit's errorbars flag instead of formatting a
++            #  full lmfit fit report for every chunk; same criterion)
+             uncertainties_failed = [i for i in range(nr_chunks_total) if \
+-                                    'uncertainties could not be estimated' in run_results[run_id]['results'][i].report]
++                                    run_results[run_id]['results'][i].lmfit_result is not None and \
++                                    not run_results[run_id]['results'][i].lmfit_result.errorbars]
+             # For which chunks is the red. Chi2 nan?!
+             nan_rchi_fit = [i for i in range(nr_chunks_total) if np.isnan(run_results[run_id]['results'][i].redchi)]
+             logging.info('')
+@@ -428,9 +431,12 @@ def model_single_observation(utilities, Pars, obs_file, temp_file,
+             param_names = [k for k in run_results[run_id]['results'][0].params.keys()]
+             params = pyodine.models.base.ParameterSet() #{k: np.zeros(nr_chunks_total) for k in param_names}
+             errors = pyodine.models.base.ParameterSet() #{k: np.zeros(nr_chunks_total) for k in param_names}
++            # (review fix: convert each chunk's parameters once, not once per parameter)
++            _all_pars = [r.params for r in run_results[run_id]['results']]
++            _all_errs = [r.errors for r in run_results[run_id]['results']]
+             for p in param_names:
+-                params[p] = np.array([r.params[p] for r in run_results[run_id]['results']])
+-                errors[p] = np.array([r.errors[p] for r in run_results[run_id]['results']])
++                params[p] = np.array([rp[p] for rp in _all_pars])
++                errors[p] = np.array([re[p] for re in _all_errs])
+                 run_results[run_id]['median_pars'][p] = np.nanmedian(params[p])
+                 run_results[run_id]['std_pars'][p] = np.nanstd(params[p])
+             

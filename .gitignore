@@ -1,0 +1,6 @@
+*.so
+*.tmp
+__pycache__/
+data/
+work/
+gpu_pod/result.txt
