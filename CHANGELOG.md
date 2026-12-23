@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+- The fit is about twice as fast (6.9 - 9.4 -> 3.5 - 4.5 CPU seconds per star-night, all passes, one core with AVX-512), with the same results to the last bit: `night.csv` is
+  byte-identical on 40 nights of four stars. Portable builds (`IODC_PORTABLE=1`) do not gain. The CUDA build has not been run since (`docs/speed_fit.md`).
 - Raw frames are extracted about 9 times faster (3.0 -> 0.3 s per frame, a flat field 2.6 -> 0.3 s; one core), with the same results to the last bit. The slow loops
   are now in C (`src/ioex.c`); `IODC_EXTRACT=python` uses the Python code. A whole run is still mostly download (`docs/speed_extract.md`).
 - Fixed: with an old astropy (6.1, which Python 3.10 gets) blank pixels of a raw frame were read as zero counts instead of being left out.

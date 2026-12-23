@@ -88,7 +88,8 @@ One CPU core, one star-night (624 pieces of spectrum, two fitting passes), same 
 | iodine-c, v1 library (`IODC_BACKEND=legacy`) | 1.3 - 1.7 (measured for version 1) |
 
 Three nights (HD 10700, HD 185144, 55 Cnc), `bench/bench.py`, on a shared two-core machine under load. Version 3 fits every
-night three times. Its extraction adds about 0.3 s per raw frame on one core (3.0 s in version 3.0.0, same results to the last bit: [docs/speed_extract.md](docs/speed_extract.md)), and the download of the frames (18 MB each) takes longer than both.
+night three times. Since then the fit has become about twice as fast with the same results to the last bit (version 3, all passes: 6.9 - 9.4 before, 3.5 - 4.5 CPU seconds
+per star-night after; four stars, 40 nights: [docs/speed_fit.md](docs/speed_fit.md)). Its extraction adds about 0.3 s per raw frame on one core (3.0 s in version 3.0.0, same results to the last bit: [docs/speed_extract.md](docs/speed_extract.md)), and the download of the frames (18 MB each) takes longer than both.
 
 The GPU build has been run once, on a rented NVIDIA RTX 3090 (24 GB, nvcc 12.4; host AMD EPYC 7H12). **It is not faster than the CPU.**
 
@@ -99,7 +100,7 @@ The GPU build has been run once, on a rented NVIDIA RTX 3090 (24 GB, nvcc 12.4; 
 | RTX 3090, 60000 pieces in one batch | 1753 |
 | RTX 3090, 6000 pieces | 1010 |
 
-So the card does the work of about 2.4 CPU cores. The same check on that machine: CPU, CUDA source compiled for the CPU, and the card agree
+These are the numbers of the code of that time; the CPU build is about twice as fast now, the GPU code is unchanged in its design. So the card did the work of about 2.4 CPU cores ([why, and what would help](docs/speed_fit.md)). The same check on that machine: CPU, CUDA source compiled for the CPU, and the card agree
 to 3e-6 m/s per piece and 3e-7 m/s per night against the stored reference, and the card and the CPU of the same host are bit-identical.
 Use the CPU build. The GPU build is kept because it is tested to give the same numbers, not because it is quick.
 

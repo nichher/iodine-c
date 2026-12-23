@@ -11,7 +11,7 @@ from . import archive, data, hires, jobs, nights, newtemplate, rules
 
 SCHEMA = '3.0'
 NEAR = 60      # arcsec: 55 Cnc's companion star, 85 arcsec away, was observed too and must not be mixed in
-FRAME_MB, GREEN_MB, FLAT_FRAMES, SEC_FRAME, SEC_FIT = 17.7, 11.8, 10, 0.5, 2.3      # raw file size, and up to the end of the green CCD; seconds per exposure besides download; CPU seconds per night and fitting pass
+FRAME_MB, GREEN_MB, FLAT_FRAMES, SEC_FRAME, SEC_FIT = 17.7, 11.8, 10, 0.5, 1.4      # raw file size, and up to the end of the green CCD; seconds per exposure besides download; CPU seconds per night and fitting pass
 
 
 class Unusable(RuntimeError):
