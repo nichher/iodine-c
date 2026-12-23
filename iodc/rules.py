@@ -9,7 +9,7 @@ A. What `v3.0` does differently from `frozen` (measured effects: docs/defaults.m
   2. exposure length: where the card EXPTIME contradicts the start and end stamps, ELAPTIME is used (frozen: EXPTIME always)
   3. pixel flat: the night's own, else the nearest night in time (frozen: any stored flat within 120 days, so the result depended on the cache)
 B. What `next` does besides:
-  1. an exposure-meter reading more than 30% of the exposure away from its middle is not believed; a frame whose length is unknown is refused
+  1. an exposure-meter reading more than 30% of the exposure away from its middle is not believed; an end stamp up to a minute late is accepted if EXPTIME and ELAPTIME agree (15 s for one of them alone); a frame whose length is still unknown is refused
   2. an order out of place or without its iodine lines is not used; a frame whose wavelength scale rests on fewer than 20 parts of the spectrum is refused
   3. a night or exposure whose pieces of spectrum contradict each other gives no velocity
   4. template: hot stars through the same slit only; narrow slits first; the first exposure night with an instrument profile under 4 px

@@ -18,3 +18,5 @@ Every exposure says which value was used (`exposure.csv`; `midpoints` in `result
 **A trap:** `EXPTIME` is wrong in some frames (0.66 s for an exposure of 329 s when the exposure meter ended it). On four stars it differs from `ELAPTIME` by
 more than 1.5 s in 174 of 3674 exposures; the worst puts the middle 250 s off. The default uses `ELAPTIME` there and
 sets the flag `time_corrected`; if the header contradicts itself, `EXPTIME` is kept with the flag `check_time`. `--science frozen` always keeps `EXPTIME`.
+Often the contradiction is only an end stamp that comes 5 to 50 s late while `EXPTIME` and `ELAPTIME` agree. `--science next` accepts that, also corrects a wrong `EXPTIME`
+when `ELAPTIME` is up to 15 s short of the end stamp, and refuses the exposure only if no length fits.

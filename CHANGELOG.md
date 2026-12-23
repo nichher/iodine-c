@@ -13,6 +13,7 @@
 - `--science next`: exposures with blank pixels on an order are used. A cosmic ray that overflows the counter leaves such pixels, and one of them on an order was enough to
   lose the exposure with "no continuous spectral orders". The longer the exposure, the more often this happens. The default rules still leave such exposures out, but now say why. Template exposures whose orders are smoothly tilted against the hot star (refraction, up to 5 pixels over the 16 orders) are used too. Folders
   made with an earlier `next` must be started again (`--fresh`).
+- `--science next`: exposures whose end stamp comes a little late are no longer refused, and a wrong `EXPTIME` is corrected there too (`docs/midpoint.md`).
 
 ## 3.0.0 (2026-12-22)
 

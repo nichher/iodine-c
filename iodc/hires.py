@@ -244,7 +244,8 @@ MAX_OFF = 0.3      # an exposure-meter midpoint further than this share of the e
 
 def exposure_length(h0):
     """Length of the exposure in seconds. The card EXPTIME is wrong in about 3% of the frames (0.66 s for an exposure of 329 s, when the exposure
-    meter ended it), so it is used only if it fits the start and end stamps; otherwise ELAPTIME, if that one fits."""
+    meter ended it), so it is used only if it fits the start and end stamps; otherwise ELAPTIME, if that one fits. The rules `next` know that the end
+    stamp can be late."""
     import datetime
     t = float(h0['EXPTIME'])
     try: span = (datetime.datetime.fromisoformat(h0['DATE_END']) - datetime.datetime.fromisoformat(h0['DATE_BEG'])).total_seconds()
@@ -255,6 +256,10 @@ def exposure_length(h0):
     try: e = float(h0['ELAPTIME'])
     except (KeyError, TypeError, ValueError): e = np.nan
     if abs(e - span) <= 4: return e
+    if not rules.frozen():      # an end stamp that comes late: up to a minute if the two cards agree, up to 15 s for one card alone
+        if abs(t - e) <= 2 and -4 <= span - t <= 60: return t
+        for x in (t, e):
+            if -4 <= span - x <= 15: return x
     raise FrameError(f"the header does not say how long the exposure was (EXPTIME {t:g} s, ELAPTIME {e:g} s, end minus start {span:g} s)")
 
 

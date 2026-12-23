@@ -96,4 +96,16 @@ class Blanks(unittest.TestCase):
         jump = ref.copy(); jump[7] += 3; refused(jump); refused(ref + np.linspace(0, 6, 16)); refused(ref + 7)
 
 
+class ExposureLength(unittest.TestCase):
+    """The end stamp can come some seconds after the shutter closed. That does not make two agreeing cards wrong."""
+
+    def test_late_end_stamp(self):
+        from iodc import hires, rules
+        self.addCleanup(rules.use, 'v3.0'); h = lambda e, l, span: dict(EXPTIME=e, ELAPTIME=l, DATE_BEG='2015-01-01T10:00:00', DATE_END=f'2015-01-01T10:{span // 60:02d}:{span % 60:02d}')
+        for q, good in ((h(600.1, 600, 623), 600.1), (h(900.1, 900, 947), 900.1), (h(1.5, 1146, 1152), 1146), (h(368.6, 308, 379), 368.6), (h(0.1, 329, 330), 329), (h(100.0, 100, 101), 100.0)):
+            rules.use('next'); self.assertEqual(hires.length(q), good); rules.use('v3.0'); self.assertEqual(hires.length(q), 329 if good == 329 else q['EXPTIME'])      # default: as before
+        rules.use('next')
+        for q in (h(0.1, 20, 330), h(200, 200, 330), h(500, 500, 330)): self.assertRaises(hires.FrameError, hires.length, q)
+
+
 if __name__ == '__main__': unittest.main()
