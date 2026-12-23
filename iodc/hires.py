@@ -203,12 +203,33 @@ def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
 
 
 # ---------------------------------------------------------------- one frame
+def _filled(im, half=16):
+    """im with every blank pixel replaced by the median of the pixels up to `half` rows above and below it. For finding the orders only: the
+    extraction gets the image with its blanks, and treats them as damaged pixels."""
+    bad = np.argwhere(~np.isfinite(im))
+    if not len(bad): return im
+    out = im.copy()
+    for r, c in bad: y = im[max(r - half, 0):r + half + 1, c]; y = y[np.isfinite(y)]; out[r, c] = np.median(y) if len(y) else 0.0
+    return out
+
+
+def line_up(y, ref):
+    """Index of the trace that lies where each of the 16 orders lay in the iodine frame of the night (positions along the slit, middle row), apart from a common
+    shift. The rules `next` also allow a smooth tilt of up to 5 pixels over the 16 orders: refraction by the air differs between two stars."""
+    d = np.asarray(y)[:, None] - np.asarray(ref)[None]; idx = np.abs(d).argmin(0); off = d[idx, np.arange(len(ref))]; i = np.arange(len(ref)); tilt = np.polyfit(i, off, 1)[0] * (len(ref) - 1)
+    rest = off - tilt * i / (len(ref) - 1) if not rules.frozen() and np.ptp(off) > 2 and abs(tilt) <= 5 else off
+    if np.ptp(rest) > 2 or np.abs(np.median(off)) > 6: raise FrameError('orders do not line up with the iodine frame of the night')
+    return idx
+
+
 def trace(im):
     """Traces of the orders (hires2/extract2.py); an image without continuous orders (arc lamp, bias, closed shutter) is a FrameError."""
     from hires2 import extract2 as E
+    n = np.count_nonzero(~np.isfinite(im)); why = f'the spectral orders cannot be followed: {n} blank pixel{"s" if n != 1 else ""}, mostly overflowed by cosmic rays. --science next can use such frames' if n and rules.frozen() else ''
+    if not rules.frozen(): im = _filled(im)
     try: tr = fast.trace_orders(im) if fast.on() else E.trace_orders(im)
-    except (ValueError, IndexError, np.linalg.LinAlgError) as e: raise FrameError('no continuous spectral orders in this image: not a star exposure, or no light') from e
-    if len(tr) < 10: raise FrameError(f'only {len(tr)} spectral orders found: no star, or far too little light')
+    except (ValueError, IndexError, np.linalg.LinAlgError) as e: raise FrameError(why or 'no continuous spectral orders in this image: not a star exposure, or no light') from e
+    if len(tr) < 10: raise FrameError(why or f'only {len(tr)} spectral orders found: no star, or far too little light')
     return tr
 
 
@@ -306,8 +327,7 @@ def extract(path, pixel_flat, atlas=None, like=None, activity=True):
     X = [_order(im, c) for c in tr]; F = np.array([a[0] for a in X]); S = np.array([a[1] for a in X]); rep = np.array([a[2] for a in X])
     if atlas is not None: idx, wave, q = identify(F, atlas)
     else:      # no iodine: the orders lie where they lay in the iodine frame, apart from a common shift along the slit
-        mid = tr.shape[1] // 2; d = tr[:, mid][:, None] - like['trace'][:, mid][None]; idx = np.abs(d).argmin(0); off = d[idx, np.arange(16)]
-        if np.ptp(off) > 2 or np.abs(np.median(off)) > 6: raise FrameError('orders do not line up with the iodine frame of the night')
+        mid = tr.shape[1] // 2; idx = line_up(tr[:, mid], like['trace'][:, mid])
         wave = like['wave'].copy(); q = dict(bad_orders=[], corr=np.nan, shift_px=like['shift_px'], shift_scatter_px=np.nan, n_segments=0, coef=like['coef'])
     f, e, tr = F[idx], S[idx], tr[idx]; off = tr[:, 2038] - reference()['trace'][:, 1]; lost = sorted(set(q['bad_orders']) | set(np.flatnonzero(np.abs(off - np.median(off)) > 3).tolist()))      # traces keep their spacing: one that is out of line is not the order it should be
     if len(lost) > 3 and not rules.frozen(): raise FrameError(f'{len(lost)} of 16 orders are not where they should be')
@@ -316,8 +336,9 @@ def extract(path, pixel_flat, atlas=None, like=None, activity=True):
     near = np.clip(np.round(tr[:, :, None]).astype(int) + np.arange(-2, 3), 0, im.shape[1] - 1); hit = sat[r, near].any(2)
     f = np.where(hit, np.nan, f); e = np.where(hit, np.nan, e)      # pixels above the linear range are not used
     with np.errstate(all='ignore'): snr = np.nanmedian(f / e, 1)
+    whole = im if rules.frozen() else _filled(im)
     out = dict(flux=f.astype(np.float32), err=e.astype(np.float32), wave=wave, trace=tr, coef=q['coef'], corr=q['corr'], shift_px=q['shift_px'], shift_scatter_px=q['shift_scatter_px'],
-               snr=float(np.nanmedian(snr)), lost_orders=lost, n_segments=q['n_segments'], saturated=float(hit.mean()), repaired=int(rep[idx].sum()), background=float(np.median([_side_background(im, c) for c in tr]) * 9 / max(np.nanmedian(f), 1.0)),
+               snr=float(np.nanmedian(snr)), lost_orders=lost, n_segments=q['n_segments'], saturated=float(hit.mean()), repaired=int(rep[idx].sum()), background=float(np.median([_side_background(whole, c) for c in tr]) * 9 / max(np.nanmedian(f), 1.0)),
                spatial_shift=float(np.median(tr[:, 2038] - reference()['trace'][:, 1])))
     if activity: out['activity'] = activity_orders(path, out['spatial_shift'], q['coef'])
     return out
@@ -329,9 +350,9 @@ def activity_orders(path, dspat, coef):
     z = np.load(os.path.join(HERE, 'ref', 'hires_activity.npz')); leg = np.polynomial.legendre; x = np.arange(4076.); u = 2 * x / 4075 - 1; F = []; S = []; W = []; ims = {}; sats = []
     for m, ccd, tc, wc in zip(z['order'], z['ccd'], z['trace'], z['wave']):
         if ccd not in ims: ims[ccd] = electrons(path, int(ccd))
-        im, sat = ims[ccd]; cen = leg.legval(u, tc) + dspat
+        im, sat = ims[ccd]; cen = leg.legval(u, tc) + dspat; whole = im if rules.frozen() else _filled(im)
         for _ in range(2):      # small common correction of the trace from the light itself
-            J = np.round(cen).astype(int)[:, None] + np.arange(-4, 5); D = im[np.arange(4076)[:, None], np.clip(J, 0, im.shape[1] - 1)]; b = np.median(D[:, [0, -1]]); P = np.clip(D - b, 0, None).sum(0)
+            J = np.round(cen).astype(int)[:, None] + np.arange(-4, 5); D = whole[np.arange(4076)[:, None], np.clip(J, 0, im.shape[1] - 1)]; b = np.median(D[:, [0, -1]]); P = np.clip(D - b, 0, None).sum(0)
             cen = cen + np.clip((P * np.arange(-4, 5)).sum() / max(P.sum(), 1) - np.mean(cen - np.round(cen)), -2, 2)
         f, e, _ = _order(im, cen); F.append(f); S.append(e); W.append(leg.legval(2 * (x - coef[0] - coef[1] * u - coef[2] * u * u) / 4075 - 1, wc))
         sats.append(float(sat[np.arange(4076)[:, None], np.clip(np.round(cen).astype(int)[:, None] + np.arange(-2, 3), 0, im.shape[1] - 1)].any(1).mean()))

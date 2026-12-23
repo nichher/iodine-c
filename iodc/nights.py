@@ -14,6 +14,9 @@ FLAT_DAYS = 120      # frozen rules: a stored pixel flat may be used for nights 
 RULES = 1      # goes up when the default rules change: nights extracted by an earlier build are then not mixed with new ones
 
 
+def revision(): return RULES if rules.frozen() else [RULES, rules.REVISION]
+
+
 def _day(d):
     import datetime
     return datetime.date(int(d[:4]), int(d[4:6]), int(d[6:8])).toordinal()
@@ -140,14 +143,14 @@ def is_done(out, date, rows=None, drop=True):
     if not os.path.exists(f): return False
     with open(f) as g: q = json.load(g); s = q.get('science', 'an earlier version')
     if s != rules.name(): raise RuntimeError(f'{date} was extracted with other rules ({s}, now {rules.name()}): use another --out folder, or --fresh to start again')
-    if q.get('rules', 0) != RULES: raise RuntimeError(f'{date} was extracted by a development version: use another --out folder, or --fresh to start again')
+    if q.get('rules', 0) != revision(): raise RuntimeError(f'{date} was extracted by another version of the program: use another --out folder, or --fresh to start again')
     if rows is not None and sorted(q['frames']) != sorted(r['koaid'] for r in rows): [os.remove(p) for p in [f] + [os.path.join(out, x) for x in q['files']] if drop and os.path.exists(p)]; return False
     return True
 
 
 def give_up(out, date, rows, why):
     """Record a night that cannot be used at all."""
-    os.makedirs(out, exist_ok=True); json.dump(dict(files=[], failed={'night': why}, science=rules.name(), rules=RULES, frames=[r['koaid'] for r in rows]), open(os.path.join(out, f'{date}.done'), 'w'))
+    os.makedirs(out, exist_ok=True); json.dump(dict(files=[], failed={'night': why}, science=rules.name(), rules=revision(), frames=[r['koaid'] for r in rows]), open(os.path.join(out, f'{date}.done'), 'w'))
 
 
 def finish(star, date, rows, X, out, fd, log=print):
@@ -163,7 +166,7 @@ def finish(star, date, rows, X, out, fd, log=print):
         if groups and x['jd'] - groups[-1][-1]['jd'] < GAP_DAYS: groups[-1].append(x)
         else: groups.append([x])
     files = [f for f in (write(os.path.join(out, f'{date}_{i}.npz'), g, star, fd) for i, g in enumerate(groups)) if f]
-    json.dump(dict(files=[os.path.basename(f) for f in files], failed=failed, flat=fd, science=rules.name(), rules=RULES, frames=[r['koaid'] for r in rows]), open(done + '.tmp', 'w'), indent=1); os.replace(done + '.tmp', done)
+    json.dump(dict(files=[os.path.basename(f) for f in files], failed=failed, flat=fd, science=rules.name(), rules=revision(), frames=[r['koaid'] for r in rows]), open(done + '.tmp', 'w'), indent=1); os.replace(done + '.tmp', done)
     log(f"{date}: {len(rows) - len(failed)} of {len(rows)} exposures, {len(files)} group(s), S/N per pixel " + ', '.join(f"{np.sqrt(sum(x['snr'] ** 2 for x in g if not flags.fatal(x['flags']))):.0f}" for g in groups)); return files
 
 

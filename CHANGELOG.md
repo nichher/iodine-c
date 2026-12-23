@@ -10,6 +10,9 @@
 - A file that ends too early is fetched again or left out with a reason; before, one that ended before the green CCD stopped the program.
 - `--hot-hours H`: use hot stars taken up to H hours (at most 12) from the template exposure, always through the same slit. Without it nothing changes, but the log now warns
   when the hot star went through another slit, and says how far away the nearest hot star with the same slit is when there is none.
+- `--science next`: exposures with blank pixels on an order are used. A cosmic ray that overflows the counter leaves such pixels, and one of them on an order was enough to
+  lose the exposure with "no continuous spectral orders". The longer the exposure, the more often this happens. The default rules still leave such exposures out, but now say why. Template exposures whose orders are smoothly tilted against the hot star (refraction, up to 5 pixels over the 16 orders) are used too. Folders
+  made with an earlier `next` must be started again (`--fresh`).
 
 ## 3.0.0 (2026-12-22)
 

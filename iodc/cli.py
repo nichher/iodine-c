@@ -186,7 +186,7 @@ def _batch(a):
     from . import nights, stages
     from .stages import read_csv, write_csv
     import numpy as np
-    L = read_list(a.list); rows = []; os.makedirs(a.out, exist_ok=True); want = json.dumps([a.nights, a.start, a.end, a.profile, a.per_exposure, a.midpoint, a.science or rules.name(), a.radius, a.also, nights.RULES] + [a.hot_hours] * (a.hot_hours is not None))
+    L = read_list(a.list); rows = []; os.makedirs(a.out, exist_ok=True); want = json.dumps([a.nights, a.start, a.end, a.profile, a.per_exposure, a.midpoint, a.science or rules.name(), a.radius, a.also, nights.revision()] + [a.hot_hours] * (a.hot_hours is not None))
     for i, (name, hand) in enumerate(L):
         b = copy.copy(a); b.cmd, b.star, b.star_file, b.mstar, b.template_date, b.max_planets = 'run', name, None, None, None, 2; [setattr(b, k, (hand or {}).get(k)) for k in ('ra', 'dec', 'pmra', 'pmdec', 'parallax', 'rv')]
         d = os.path.join(a.out, key(name)); done = os.path.join(d, 'batch.done'); t = time.time(); _say(f'star {i + 1} of {len(L)}', f': {name}')
