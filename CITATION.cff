@@ -6,6 +6,9 @@ version: 3.0.0
 date-released: 2026-12-22
 identifiers:
   - type: doi
+    value: 10.5281/zenodo.25547352
+    description: "Version 3.0.0"
+  - type: doi
     value: 10.5281/zenodo.25532595
     description: "Version 2.0.0"
 license: MIT

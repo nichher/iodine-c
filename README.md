@@ -1,6 +1,6 @@
 # iodine-c
 
-[![DOI](https://zenodo.org/badge/1506851300.svg)](https://doi.org/10.5281/zenodo.25532595) (version 2.0.0)
+[![DOI](https://zenodo.org/badge/1506851300.svg)](https://doi.org/10.5281/zenodo.25547352) (version 3.0.0)
 
 Radial velocities of stars from Keck/HIRES spectra taken through an iodine cell, written in C with a matching CUDA build and a small
 Python wrapper. It starts from the raw frames in the public Keck archive and ends with one velocity per night.
