@@ -43,10 +43,17 @@ def opened(path):
     return fits.open(path) if isinstance(path, (str, os.PathLike)) else contextlib.nullcontext(path)
 
 
+def _counts(hdu):
+    """Counts of one CCD, blank pixels as nan. Old versions of astropy (seen with 6.1) return them as ordinary counts when the data are unsigned."""
+    blank, zero = hdu.header.get('BLANK'), hdu.header.get('BZERO', 0); raw = np.asarray(hdu.data)
+    if blank is None or raw.dtype.kind == 'f': return raw
+    hit = raw == blank + zero; raw = raw.astype(np.float32); raw[hit] = np.nan; return raw
+
+
 def _raw(path, det):
     """Counts [4076 rows, column] of one CCD as they are stored, gain, first and last data column (from 1), and whether the image must be mirrored."""
     with opened(path) as h:
-        check(h[0].header); raw = np.asarray(h[det].data); gain = GAIN[str(h[0].header['CCDGAIN']).strip().lower()][det - 1]
+        check(h[0].header); raw = _counts(h[det]); gain = GAIN[str(h[0].header['CCDGAIN']).strip().lower()][det - 1]
         try: x0, x1, y0, y1 = _section(h[det].header['DATASEC']); d0, d1, e0, e1 = _section(h[det].header['DETSEC'])
         except (KeyError, ValueError) as e: raise FrameError(f'the header does not say where the data lie on CCD {det}') from e
     if raw.shape[0] != 4096 or (y0, y1) != (1, 4096) or e0 > e1 or not (1 <= x0 < x1) or raw.shape[1] - x1 < 20:
