@@ -17,8 +17,20 @@ def bary(jd, vel, voff, star):
     return np.asarray(rv), np.asarray(bjd)
 
 
+def nanmedian(x, axis=None, keepdims=False):
+    """np.nanmedian of floats, same numbers, without its detour through masked arrays (half the time on a few hundred short columns).
+    All-NaN slices give NaN, without a warning."""
+    x = np.asarray(x, float)
+    if axis is None: y, axis = x.ravel(), 0; shape = (1,) * x.ndim
+    else: y = x; shape = tuple(1 if i == axis % x.ndim else n for i, n in enumerate(x.shape))
+    if not y.shape[axis]: return np.full(shape, np.nan) if keepdims else np.full(shape, np.nan).squeeze(axis) if x.ndim > 1 else np.nan
+    y = np.sort(np.moveaxis(y, axis, -1), -1); n = (~np.isnan(y)).sum(-1); hi = np.minimum(n // 2, y.shape[-1] - 1); lo = np.where(n % 2, hi, np.maximum(hi - 1, 0))      # NaN is sorted to the end
+    with np.errstate(invalid='ignore'): m = (np.take_along_axis(y, lo[..., None], -1)[..., 0] + np.take_along_axis(y, hi[..., None], -1)[..., 0]) / 2
+    m = np.where(n > 0, m, np.nan); return m.reshape(shape) if keepdims else m[()]
+
+
 def robust_sd(x, axis=None):
-    m = np.nanmedian(x, axis=axis, keepdims=True); return 1.4826 * np.nanmedian(np.abs(x - m), axis=axis)
+    m = nanmedian(x, axis=axis, keepdims=True); return 1.4826 * nanmedian(np.abs(x - m), axis=axis)
 
 
 def chunk_series(V, E, min_sig=4.0, good=None, iters=30, floor=0.0, prior_sig=None, nu=0.0):
@@ -30,16 +42,16 @@ def chunk_series(V, E, min_sig=4.0, good=None, iters=30, floor=0.0, prior_sig=No
     use = np.isfinite(V).sum(0) >= max(3, 0.7 * no)
     if good is not None: use &= good
     V[:, ~use] = np.nan
-    rv = np.nanmedian(V, 1); s = np.full(nc, np.nan)
+    rv = nanmedian(V, 1); s = np.full(nc, np.nan)
     import warnings
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
-        W = np.ones_like(V); off = np.nanmedian(V - rv[:, None], 0)
+        W = np.ones_like(V); off = nanmedian(V - rv[:, None], 0)
         for it in range(iters):
             R = V - rv[:, None] - off
             s = robust_sd(R, 0) * np.sqrt(no / max(no - 1.0, 1)); s = np.hypot(np.maximum(s, min_sig), floor)
             if nu > 0:
-                f = np.nanmedian(s[use] / prior_sig[use]); q = np.where(np.isfinite(prior_sig), f * prior_sig, s); s = np.sqrt(((no - 1) * s ** 2 + nu * q ** 2) / (no - 1 + nu))
+                f = nanmedian(s[use] / prior_sig[use]); q = np.where(np.isfinite(prior_sig), f * prior_sig, s); s = np.sqrt(((no - 1) * s ** 2 + nu * q ** 2) / (no - 1 + nu))
             t = R / s; W = 1 / (1 + (np.abs(t) / 3.0) ** 4) / s ** 2; W[~np.isfinite(W)] = 0
             off = np.nansum(W * (V - rv[:, None]), 0) / np.maximum(W.sum(0), 1e-300); off[~use] = np.nan
             new = np.nansum(W * (V - off), 1) / W.sum(1); d = np.abs(new - rv).max(); rv = new

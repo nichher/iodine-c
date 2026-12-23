@@ -24,6 +24,9 @@ class _Opt(C.Structure):
     _fields_ = [('maxiter', C.c_int), ('ftol', C.c_double), ('lam0', C.c_double)]
 
 
+# the same layout for numpy, pointers as integers, so that all pieces are filled in at once
+_CHUNK = np.dtype(dict(names=[f for f, _ in _Chunk._fields_], formats=[np.uintp if t is _d else np.dtype(t) for _, t in _Chunk._fields_], offsets=[getattr(_Chunk, f).offset for f, _ in _Chunk._fields_], itemsize=C.sizeof(_Chunk)))
+
 _lib = C.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'libiodc.so'))
 
 
@@ -126,34 +129,30 @@ class ChunkSet:
         self.tf = None if tflux is None else _arr(np.atleast_2d(tflux))
         self.tab = None if lsftab is None else _arr(lsftab, (self.n, model.cfg.nlsf + 1, model.nk))
         self.pad = pad; self.window = None    # end wavelengths of the first starting model: they fix the atlas window
-        self._c = (_Chunk * self.n)()
-        for i in range(self.n):
-            k = self._c[i]
-            k.npix, k.pad = self.npix, pad
-            k.flux, k.sw = _ptr(self.flux[i]), _ptr(self.sw[i])
-            k.ntem = 0 if self.tw is None else self.tw.shape[1]
-            if self.tw is not None:
-                k.twave, k.tflux = _ptr(self.tw[i]), _ptr(self.tf[i])
-            if self.tab is not None:
-                k.lsftab = _ptr(self.tab[i])
+
+    def _structs(self):
+        """iodc_chunk[n] for iodc.c (eval and the legacy fit; the shared kernel takes the arrays themselves)."""
+        c = np.zeros(self.n, _CHUNK); c['npix'], c['pad'] = self.npix, self.pad
+        def rows(name, a):
+            if a is not None: c[name] = a.ctypes.data + a.strides[0] * np.arange(self.n)
+        rows('flux', self.flux); rows('sw', self.sw); rows('twave', self.tw); rows('tflux', self.tf); rows('lsftab', self.tab); c['ntem'] = 0 if self.tw is None else self.tw.shape[1]
+        if self.window is not None: ok = np.isfinite(self.window).all(1); c['wlo'][ok], c['whi'][ok] = self.window[ok].T
+        return c
 
     def _freeze(self, p):
         half = (self.npix + 2 * self.pad) // 2; m = self.model.cfg.osample // 2 / self.model.cfg.osample
         x = np.array([-half - m, half - 1 + m]); self.window = p[:, W0:W0 + 1] + x * (p[:, W1:W1 + 1] + x * p[:, W2:W2 + 1])
-        for i in range(self.n):
-            if np.isfinite(self.window[i]).all(): self._c[i].wlo, self._c[i].whi = self.window[i]
 
     def set_window(self, window):
         """Use the atlas windows of another fit of the same chunks (so that a refit sees the same model)."""
         self.window = np.array(window, float)
-        for i in range(self.n):
-            if np.isfinite(self.window[i]).all(): self._c[i].wlo, self._c[i].whi = self.window[i]
 
     def eval(self, p, jac=False, nthreads=0):
         m = self.model
         p = _arr(p, (self.n, m.np)); out = np.full((self.n, self.npix), np.nan); st = np.zeros(self.n, np.int32)
         J = np.full((self.n, self.npix, m.np), np.nan) if jac else None
-        _lib.iodc_eval_many(C.byref(m.cfg), self._c, self.n, _ptr(p), _ptr(out), _ptr(J), self.npix, _ptr(st, C.c_int), nthreads)
+        c = self._structs()
+        _lib.iodc_eval_many(C.byref(m.cfg), c.ctypes.data_as(C.c_void_p), self.n, _ptr(p), _ptr(out), _ptr(J), self.npix, _ptr(st, C.c_int), nthreads)
         out[st > 0] = np.nan
         return (out, J, st) if jac else (out, st)
 
@@ -186,7 +185,8 @@ class ChunkSet:
             if rc < 0: raise RuntimeError(f'iodk_fit_many ({be}) failed: {rc}')
             r['p'] = p
             return r
-        _lib.iodc_fit_many(C.byref(m.cfg), self._c, self.n, C.byref(opt), _ptr(p), _ptr(vary, C.c_ubyte), _ptr(lo), _ptr(hi),
+        c = self._structs()
+        _lib.iodc_fit_many(C.byref(m.cfg), c.ctypes.data_as(C.c_void_p), self.n, C.byref(opt), _ptr(p), _ptr(vary, C.c_ubyte), _ptr(lo), _ptr(hi),
                            _ptr(pm), _ptr(ps), _ptr(r['err']), _ptr(cv), _ptr(r['chi2']), _ptr(r['neval'], C.c_int),
                            _ptr(r['status'], C.c_int), _ptr(r['model']), self.npix, nthreads)
         m.cfg.soft = 0.0; bad = (r['status'] == 2) | (r['status'] == 3)
