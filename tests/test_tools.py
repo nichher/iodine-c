@@ -225,7 +225,7 @@ class Batch(unittest.TestCase):
         q = lambda d, n, x='-0.098': [dict(koaid=f'HI.{d}.{20000 + 60 * i}', koaimtyp='flatlamp', iodin='F', deckname='B5', echangl='-0.015', xdangl=x, binning='3,1', elaptime='2') for i in range(n)]; sky = {'20100101': q('20100101', 5), '20100110': q('20100110', 2), '20100112': q('20100112', 5, '-0.110'), '20100106': q('20100106', 4), '20100114': q('20100114', 4), '20110301': q('20110301', 4)}; frame = dict(echangl='-0.015', xdangl='-0.098')
         A = archive.night, archive.flat_nights, nights._make_flat; made = []; self.addCleanup(rules.use, 'v3.0'); archive.night = lambda d, c: sky.get(d, [])
         archive.flat_nights = lambda d, days, c: {k: v for k, v in sky.items() if abs(nights._day(k) - nights._day(d)) <= days}
-        def make(rows, name, work, raw, keep): made.append(name); np.save(nights.flat_file(work, name), np.ones((2, 2))); return np.ones((2, 2))
+        def make(rows, name, work, raw, keep, log=None): made.append(name); np.save(nights.flat_file(work, name), np.ones((2, 2))); return np.ones((2, 2))
         nights._make_flat = make
         try:
             for sc, dates, want in (('v3.0', ('20100101', '20100110', '20100112'), ['20100101', '20100106', '20100114']), ('v3.0', ('20100112', '20100110', '20100101'), ['20100114', '20100106', '20100101']), ('v3.0', ('20101001',), ['20110301']), ('frozen', ('20100101', '20100110', '20100114'), ['20100101'] * 3), ('frozen', ('20100114', '20100110', '20100101'), ['20100114'] * 3)):

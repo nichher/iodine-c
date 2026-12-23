@@ -11,7 +11,7 @@ from . import archive, data, hires, jobs, nights, newtemplate, rules
 
 SCHEMA = '3.0'
 NEAR = 60      # arcsec: 55 Cnc's companion star, 85 arcsec away, was observed too and must not be mixed in
-FRAME_MB, FLAT_FRAMES, SEC_FRAME, SEC_FIT = 17.7, 10, 0.5, 2.3      # raw file size; seconds per exposure besides download; CPU seconds per night and fitting pass
+FRAME_MB, GREEN_MB, FLAT_FRAMES, SEC_FRAME, SEC_FIT = 17.7, 11.8, 10, 0.5, 2.3      # raw file size, and up to the end of the green CCD; seconds per exposure besides download; CPU seconds per night and fitting pass
 
 
 class Unusable(RuntimeError):
@@ -71,12 +71,12 @@ def plan(S):
     return json.load(open(f))
 
 
-def estimate(S, P, cores=1, mbps=2.5, niter=2, njobs=1):
+def estimate(S, P, cores=1, mbps=2.5, niter=2, njobs=1, keep_raw=False):
     """Rough time and disk for what is still to do."""
     todo = [d for d in P['nights'] if not nights.is_done(S.path('nights'), d, P['nights'][d], False)]; n = sum(len(P['nights'][d]) for d in todo); fl = 0; last = -10 ** 9
     for d in sorted(todo):
         if rules.safe() or nights._day(d) - last > nights.FLAT_DAYS: fl += FLAT_FRAMES; last = nights._day(d)
-    t = 0 if os.path.exists(S.path('template.npz')) else 15; mb = FRAME_MB * (n + fl + t); dl = mb / mbps; ex = (n + t) * SEC_FRAME; fit = len(P['nights']) * SEC_FIT * (niter + 1) / max(cores, 1)
+    t = 0 if os.path.exists(S.path('template.npz')) else 15; mb = FRAME_MB * n + (FRAME_MB if keep_raw else GREEN_MB) * (fl + t); dl = mb / mbps; ex = (n + t) * SEC_FRAME; fit = len(P['nights']) * SEC_FIT * (niter + 1) / max(cores, 1)
     return dict(nights=len(P['nights']), nights_to_fetch=len(todo), frames=n + fl + t, download_mb=mb, jobs=njobs, disk_mb=60 + (11.2 * fl / FLAT_FRAMES if rules.safe() else 0) + 2.0 * len(P['nights']) + 1.3 * len(P['nights']) * niter + 40, seconds=(dl + ex if njobs == 1 else max(dl, (dl + ex) / njobs)) + fit, download_s=dl, extract_s=ex, fit_s=fit)
 
 
@@ -133,14 +133,16 @@ def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1):
             rows = T[d][:5]; hot = hot_candidates(archive.night(d, S.cache), rows[len(rows) // 2])
             if not hot: raise hires.FrameError('no hot star was observed through iodine near the template exposures')
             S.log(f'template: {d}, {len(rows)} exposures without iodine, {len(hot)} of hot stars'); pf = nights.flat_file(work, nights.pixel_flat(d, rows[0], work, S.cache, S.log, raw=S.raw, keep_raw=keep_raw)); H = []; F = []
-            for r, x in zip(hot, jobs.frames([(r, pf, S.raw, S.info, af, None, False) for r in hot], njobs)):
+            for r, x in zip(hot, jobs.frames([(r, pf, S.raw, S.info, af, None, False, keep_raw) for r in hot], njobs)):
                 if isinstance(x, str): S.log(f"{r['koaid']}: {x}"); continue
                 S.log(f"{r['koaid']} {r['targname']}: iodine correlation {x['corr']:.2f}, S/N {x['snr']:.0f}")
                 if x['corr'] > 0.8 and x['snr'] > 80 and x['saturated'] < 0.02: H.append(x)
             if not H: raise hires.FrameError('the hot-star exposures are not usable')
             near = lambda r: {k: v for k, v in min(H, key=lambda h: abs(float(h['koaid'][12:]) - float(r['koaid'][12:]))).items() if k in ('trace', 'wave', 'shift_px', 'coef')}
-            for r, x in zip(rows, jobs.frames([(r, pf, S.raw, S.info, None, near(r), False) for r in rows], njobs)): S.log(f"{r['koaid']}: {x}") if isinstance(x, str) else F.append(x)
+            for r, x in zip(rows, jobs.frames([(r, pf, S.raw, S.info, None, near(r), False, keep_raw) for r in rows], njobs)): S.log(f"{r['koaid']}: {x}") if isinstance(x, str) else F.append(x)
             if not keep_raw: nights.discard(S.raw, [*hot, *rows])
+            part = [g['partial_bytes'] for g in F + H if g['partial_bytes']]
+            if part: S.log(f'template: {len(part)} of {len(F + H)} frames fetched as partial files, up to the end of the green CCD ({sum(part) / 1e6:.0f} MB)')
             F = [f for f in F if f['saturated'] < 0.05]
             if not F: raise hires.FrameError('no usable exposure without iodine')
             add = lambda G: data.Obs.from_arrays(np.sum([g['flux'].astype(float) for g in G], 0), np.sqrt(np.sum([g['err'].astype(float) ** 2 for g in G], 0)), np.mean([g['wave'] for g in G], 0), np.mean([g['jd'] for g in G]), np.mean([g['bvc'] for g in G]))

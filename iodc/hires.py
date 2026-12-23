@@ -23,6 +23,10 @@ class FrameError(RuntimeError):
     """A raw frame that this code cannot use; the message says why."""
 
 
+class CutError(FrameError):
+    """A file that ends too early: worth fetching again if it was already on the disk."""
+
+
 def check(h0):
     """Raise FrameError unless the primary header belongs to the supported set-up."""
     if 'CCDGAIN' not in h0 or 'DETLSIZE' not in h0:
@@ -53,7 +57,13 @@ def _counts(hdu):
 def _raw(path, det):
     """Counts [4076 rows, column] of one CCD as they are stored, gain, first and last data column (from 1), and whether the image must be mirrored."""
     with opened(path) as h:
-        check(h[0].header); raw = _counts(h[det]); gain = GAIN[str(h[0].header['CCDGAIN']).strip().lower()][det - 1]
+        check(h[0].header)
+        try: raw = _counts(h[det])
+        except IndexError as e: raise CutError(f'the file ends before CCD {det}') from e
+        except (OSError, TypeError, ValueError) as e:
+            if getattr(e, 'errno', None): raise
+            raise CutError(f'the data of CCD {det} are not complete') from e
+        gain = GAIN[str(h[0].header['CCDGAIN']).strip().lower()][det - 1]
         try: x0, x1, y0, y1 = _section(h[det].header['DATASEC']); d0, d1, e0, e1 = _section(h[det].header['DETSEC'])
         except (KeyError, ValueError) as e: raise FrameError(f'the header does not say where the data lie on CCD {det}') from e
     if raw.shape[0] != 4096 or (y0, y1) != (1, 4096) or e0 > e1 or not (1 <= x0 < x1) or raw.shape[1] - x1 < 20:

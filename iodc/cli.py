@@ -77,7 +77,7 @@ def _star(a):
 
 def _show_plan(S, P, a):
     from . import stages
-    n, c = _jobs(a); e = stages.estimate(S, P, c, njobs=n); n = sorted(P['nights']); print(f"{S.info['name']}: {P['nights_public']} public iodine nights in the supported set-up; {e['nights']} chosen" + (f" ({n[0]} to {n[-1]})" if n else ''))
+    n, c = _jobs(a); e = stages.estimate(S, P, c, njobs=n, keep_raw=getattr(a, 'keep_raw', False)); n = sorted(P['nights']); print(f"{S.info['name']}: {P['nights_public']} public iodine nights in the supported set-up; {e['nights']} chosen" + (f" ({n[0]} to {n[-1]})" if n else ''))
     if P['rejected']: print('  left out: ' + ', '.join(f'{v} exposures ({k})' for k, v in P['rejected'].items()))
     print(f"  nights with exposures without iodine (for the template): {len(P['template_nights'])}")
     print(f"  still to fetch: {e['nights_to_fetch']} nights, about {e['frames']} frames, {e['download_mb'] / 1000:.1f} GB in all; raw frames are deleted one by one\n  disk needed: about {e['disk_mb'] / 1000:.2f} GB; time: about {e['seconds'] / 60:.0f} min (download {e['download_s'] / 60:.0f} at 2.5 MB/s, extraction {e['extract_s'] / 60:.0f}, fit {e['fit_s'] / 60:.0f})")

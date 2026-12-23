@@ -26,7 +26,7 @@ template, fits every night, searches for periods and writes one folder:
 | `chunks.npz`, `result.json`, `plan.json`, `log.txt` | pieces of spectrum, provenance, nights chosen and left out |
 
 Columns: [schema.md](schema.md). Stopped or interrupted? Give the same command again: finished nights are kept.
-A raw frame is deleted when its night is stored (`--keep-raw` keeps it). Every night needs its own flat field: 10 more frames to fetch per night (about 180 MB),
+A raw frame is deleted when its night is stored (`--keep-raw` keeps it). Every night needs its own flat field: 10 more frames to fetch per night (about 120 MB; only the part with the green CCD is fetched, or all 180 MB with `--keep-raw`),
 and 11 MB kept in the cache (`~/.cache/iodine-c/work/flats_own`, safe to delete when no run is going on).
 
 Name not found? Give the star by hand: `--ra --dec --pmra --pmdec --parallax --rv` (degrees J2000, mas/yr, mas, km/s).

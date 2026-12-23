@@ -52,9 +52,9 @@ def _load(path):
     return _seen[path]
 
 
-def _one(row, flat, raw, star, atlas, like, activity):
+def _one(row, flat, raw, star, atlas, like, activity, whole=True):
     from . import nights
-    return nights.attempt(row, _load(flat), raw, star, _load(atlas) if atlas else None, like, activity)
+    return nights.attempt(row, _load(flat), raw, star, _load(atlas) if atlas else None, like, activity, whole)
 
 
 def frames(tasks, n, ahead=None):

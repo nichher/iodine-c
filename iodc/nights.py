@@ -31,14 +31,33 @@ def flat_file(work, name):
     return os.path.join(work, 'flats' if len(name) == 8 else 'flats_own', f'flat_{name}.npy')
 
 
-def _make_flat(rows, name, work, raw, keep_raw):
+GREEN = 2      # extension number of the green CCD. The iodine lines lie on it alone, so a frame of which only the velocity part is used is not needed further
+
+
+def _use_frame(row, raw, last, use):
+    """use(opened file, its bytes, partial or not) for a raw frame (archive.frame). A damaged file that was already in the folder is fetched once more."""
+    from astropy.io import fits
+    there = os.path.exists(os.path.join(raw, row['koaid'] + '.fits'))
+    def go():
+        b, part = archive.frame(row, raw, last)      # the file is read once
+        with fits.open(io.BytesIO(b)) as g: return use(g, b, part)
+    try: return go()
+    except (hires.CutError, OSError, TypeError, ValueError) as e:
+        if not there or getattr(e, 'errno', None): raise
+    discard(raw, [row]); return go()
+
+
+def _make_flat(rows, name, work, raw, keep_raw, log=None):
     from hires2 import extract2 as E
     from . import fast
     raw = raw or os.path.join(work, 'raw'); imgs = 0; f = flat_file(work, name)
+    part = []
     for r in rows:
-        imgs = hires.electrons(archive.download(r, raw), add=imgs)[0]
+        imgs, p, n = _use_frame(r, raw, None if keep_raw else GREEN, lambda g, b, p: (hires.electrons(g, add=imgs)[0], p, len(b))); part += [n] * p
         if not keep_raw: discard(raw, [r])
-    pf = fast.pixel_flat(imgs) if fast.on() else E.pixel_flat([imgs])[0]; t = os.path.join(os.path.dirname(f), 'tmp.npy'); np.save(t, pf.astype(np.float32)); os.replace(t, f); return pf
+    pf = fast.pixel_flat(imgs) if fast.on() else E.pixel_flat([imgs])[0]; t = os.path.join(os.path.dirname(f), 'tmp.npy'); np.save(t, pf.astype(np.float32)); os.replace(t, f)
+    if part and log: log(f'flat {name}: {len(part)} of {len(rows)} quartz frames fetched as partial files, up to the end of the green CCD ({sum(part) / 1e6:.0f} MB)')
+    return pf
 
 
 def choose_flat(date, frame, cache, n=10):
@@ -61,7 +80,7 @@ def pixel_flat(date, frame, work, cache, log, max_days=FLAT_DAYS, n=10, raw=None
     rows = choose_flat(date, frame, cache, n); k = rows[0]['koaid']; name = k[3:11] + '_' + k[12:]; f = flat_file(work, name); os.makedirs(os.path.dirname(f), exist_ok=True)
     with open(os.path.join(os.path.dirname(f), '.lock'), 'w') as lock:      # two programs must not make the same flat
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not os.path.exists(f): pf = _make_flat(rows, name, work, raw, keep_raw); log(f'{k[3:11]}: pixel flat from {len(rows)} quartz frames, pixel scatter {np.std(pf[pf != 1]):.4f}')
+        if not os.path.exists(f): pf = _make_flat(rows, name, work, raw, keep_raw, log); log(f'{k[3:11]}: pixel flat from {len(rows)} quartz frames, pixel scatter {np.std(pf[pf != 1]):.4f}')
     if k[3:11] != date: log(f'{date}: no matching flats this night; using those of {k[3:11]}')
     return name
 
@@ -77,22 +96,16 @@ def _frozen_flat(date, frame, work, cache, log, max_days, n, raw, keep_raw):
         if len(rows) < 3:
             if have and have[0][0] <= 2 * 365: log(f'{date}: no matching flats; using the flat of {have[0][1]}'); return have[0][1]
             raise hires.FrameError(f'only {len(rows)} matching flat frames this night and no other flat within two years')
-        pf = _make_flat(rows, date, work, raw, keep_raw)
+        pf = _make_flat(rows, date, work, raw, keep_raw, log)
         log(f'{date}: pixel flat from {len(rows)} quartz frames, pixel scatter {np.std(pf[pf != 1]):.4f}'); return date
 
 
-def _frame(row, pf, raw, star, atlas, like, activity):
-    from astropy.io import fits
-    there = os.path.exists(os.path.join(raw, row['koaid'] + '.fits')); p = archive.download(row, raw)
-    def use():      # the file is read once
-        with open(p, 'rb') as f: b = f.read()
-        with fits.open(io.BytesIO(b)) as g: h = g[0].header; hires.check(h); jd, bvc, _ = hires.times(h, star, False, row['koaid']); jdf, _, how = hires.times(h, star, True); return h, jd, bvc, jdf, how, hires.extract(g, pf, atlas, like, activity), hashlib.sha256(b).hexdigest()
-    try: h, jd, bvc, jdf, how, x, sha = use()
-    except (OSError, TypeError, ValueError) as e:
-        if not there or getattr(e, 'errno', None): raise
-        discard(raw, [row]); archive.download(row, raw); h, jd, bvc, jdf, how, x, sha = use()      # a damaged file that was already in the folder: fetch it once more
+def _frame(row, pf, raw, star, atlas, like, activity, whole=True):
+    """whole=False: without the activity orders (blue and red CCD) only the first part of the file is fetched, up to the end of the green CCD."""
+    def use(g, b, part): h = g[0].header; hires.check(h); jd, bvc, _ = hires.times(h, star, False, row['koaid']); jdf, _, how = hires.times(h, star, True); return h, jd, bvc, jdf, how, hires.extract(g, pf, atlas, like, activity), hashlib.sha256(b).hexdigest() + (f' (first {len(b)} bytes)' if part else ''), len(b) if part else 0
+    h, jd, bvc, jdf, how, x, sha, part = _use_frame(row, raw, None if whole or activity else GREEN, use)
     x.update(koaid=row['koaid'], sep=row.get('sep'), jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=hires.length(h), by_position=bool(row.get('by_position')), time_doubt=hires.time_doubt(h), exm=archive.num(h.get('EXM0FWMP')) if archive.num(h.get('EXM0SSUM'), 0) > 0 else None, airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
-             progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, **hires.sky(jd, star)); return x
+             progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, partial_bytes=part, **hires.sky(jd, star)); return x
 
 
 def attempt(*a):

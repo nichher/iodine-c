@@ -5,6 +5,9 @@
 - Raw frames are extracted about 9 times faster (3.0 -> 0.3 s per frame, a flat field 2.6 -> 0.3 s; one core), with the same results to the last bit. The slow loops
   are now in C (`src/ioex.c`); `IODC_EXTRACT=python` uses the Python code. A whole run is still mostly download (`docs/speed_extract.md`).
 - Fixed: with an old astropy (6.1, which Python 3.10 gets) blank pixels of a raw frame were read as zero counts instead of being left out.
+- Flats and template frames are fetched only up to the end of the green CCD, the only one used there: 11.8 instead of 17.7 MB each, about a quarter less for a typical star. Whole files
+  with `--keep-raw`. Same results. The template records the checksum of the part.
+- A file that ends too early is fetched again or left out with a reason; before, one that ended before the green CCD stopped the program.
 
 ## 3.0.0 (2026-12-22)
 

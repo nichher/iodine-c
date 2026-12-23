@@ -1,7 +1,7 @@
 """Public Keck/HIRES data: find a star's frames in the Keck Observatory Archive (KOA) and fetch them, anonymously.
 
 Politeness: one request at a time (also with many jobs), a pause between requests, listings cached on disk, a plain client name, back-off on errors."""
-import contextlib, csv, io, json, os, time, urllib.error, urllib.parse, urllib.request
+import contextlib, csv, http.client, io, json, os, time, urllib.error, urllib.parse, urllib.request
 
 KOA = 'https://koa.ipac.caltech.edu/'
 TAP = KOA + 'TAP'
@@ -29,18 +29,20 @@ def _queue(url):
     finally: os.close(f)
 
 
-def _get(url, data=None, timeout=120, tries=4, wait=5, opener=None):
-    with _queue(url): return _fetch(url, data, timeout, tries, wait, opener)
+def _get(url, data=None, timeout=120, tries=4, wait=5, opener=None, take=None):
+    """take: function that reads what is wanted from the answer (default: all of it). The connection is closed before the next request may start."""
+    with _queue(url): return _fetch(url, data, timeout, tries, wait, opener, take)
 
 
-def _fetch(url, data, timeout, tries, wait, opener):
+def _fetch(url, data, timeout, tries, wait, opener, take=None):
     for k in range(tries):
         try:
-            time.sleep(PAUSE); r = (opener or urllib.request.build_opener()).open(urllib.request.Request(url, data=data, headers=AGENT), timeout=timeout); return r.read()
+            time.sleep(PAUSE)
+            with (opener or urllib.request.build_opener()).open(urllib.request.Request(url, data=data, headers=AGENT), timeout=timeout) as r: return take(r) if take else r.read()
         except urllib.error.HTTPError as e:
             if e.code < 500 and e.code != 429 or k == tries - 1: raise ArchiveError(f'{urllib.parse.urlsplit(url).netloc} answered {e.code} {e.reason}') from e
-        except OSError as e:
-            if k == tries - 1: raise ArchiveError(f'no answer from {urllib.parse.urlsplit(url).netloc}: {e}') from e
+        except (OSError, http.client.IncompleteRead) as e:
+            if k == tries - 1: raise ArchiveError(f'no complete answer from {urllib.parse.urlsplit(url).netloc}: {e}') from e
         time.sleep(wait * 2 ** k)
 
 
@@ -241,7 +243,54 @@ def download(row, folder):
     """The path of one raw frame, <KOAID>.fits. Fetched only if it is not already in the folder; the file appears only when complete."""
     path = os.path.join(folder, row['koaid'] + '.fits')
     if os.path.exists(path) and _complete(path): return path
-    os.makedirs(folder, exist_ok=True); d = _get(GET + urllib.parse.quote(row['filehand']), timeout=300)
-    if d[:6] != b'SIMPLE': raise ArchiveError(f"{row['koaid']}: KOA did not return a FITS file: {d[:150].decode('ascii', 'replace')}")
+    os.makedirs(folder, exist_ok=True); d = _fits(row, _get(GET + urllib.parse.quote(row['filehand']), timeout=300))
     with open(path + '.part', 'wb') as f: f.write(d)
     os.replace(path + '.part', path); return path
+
+
+def _fits(row, d):
+    if d[:6] != b'SIMPLE': raise ArchiveError(f"{row['koaid']}: KOA did not return a FITS file: {d[:150].decode('ascii', 'replace')}")
+    return d
+
+
+BLOCK = 2880      # FITS files consist of blocks of this many bytes
+
+
+def _until(r, last):
+    """The bytes of a FITS file from the open answer r up to the end of extension number `last` (0: the primary part), found from the sizes in the headers.
+    Every byte up to there has arrived, or OSError is raised; only a file that is itself shorter (Content-Length) is returned as it is."""
+    b = bytearray(); whole = r.headers.get('Content-Length'); whole = int(whole) if whole else None
+    class End(Exception): pass
+    def more(n):
+        end = len(b) + n
+        while len(b) < end:
+            x = r.read(min(65536, end - len(b)))
+            if not x:
+                if len(b) == whole: raise End
+                raise OSError(f'the connection ended after {len(b)} bytes')
+            b.extend(x)
+    try:
+        for _ in range(last + 1):
+            size, start = {}, len(b)
+            while True:
+                more(BLOCK); cards = [bytes(b[i:i + 80]) for i in range(len(b) - BLOCK, len(b), 80)]
+                if len(b) == start + BLOCK and not cards[0].startswith((b'SIMPLE  =', b'XTENSION=')): return bytes(b)      # not a FITS file: the caller says so
+                for c in cards:
+                    k = c[:8].decode('ascii', 'replace').strip()
+                    if k in ('BITPIX', 'PCOUNT', 'GCOUNT') or k[:5] == 'NAXIS': size[k] = int(c[10:].split(b'/')[0])
+                if any(c.rstrip() == b'END' for c in cards): break
+                if len(b) - start > 1000 * BLOCK: raise OSError('a FITS header without end')
+            n = 1 if size.get('NAXIS') else 0
+            for i in range(size.get('NAXIS', 0)): n *= size[f'NAXIS{i + 1}']
+            more(-(-(abs(size.get('BITPIX', 8)) // 8 * size.get('GCOUNT', 1) * (size.get('PCOUNT', 0) + n)) // BLOCK) * BLOCK)
+    except End: pass
+    except (KeyError, ValueError) as e: raise OSError(f'a FITS header that cannot be read: {e}') from e
+    return bytes(b)
+
+
+def frame(row, folder, last=None):
+    """The bytes of a raw frame, and whether they are only the first part of the file. A complete file in the folder is used; else it is fetched and stored there.
+    With `last` it is fetched only up to the end of extension number `last`; this part stays in memory and is never written to the disk."""
+    path = os.path.join(folder, row['koaid'] + '.fits')
+    if last is not None and not (os.path.exists(path) and _complete(path)): return _fits(row, _get(GET + urllib.parse.quote(row['filehand']), timeout=300, take=lambda r: _until(r, last))), True
+    with open(download(row, folder), 'rb') as f: return f.read(), False

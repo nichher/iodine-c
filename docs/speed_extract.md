@@ -75,13 +75,39 @@ An estimate, not a measured run: 60 nights of 3 exposures, a flat of 10 frames f
 
 ## Fewer downloads
 
-Three quarters of the frames of such a run are quartz flats. Checked on 2026-12-22 and 23:
+Three quarters of the frames of such a run are quartz flats. The table above still counts whole files. Checked on 2026-12-22 and 23:
 
 | idea | possible without changing results? |
 |---|---|
 | compressed downloads | no. The user guide does not mention them, and the server ignores `Accept-Encoding: gzip` (gzip would make a frame 0.54 times as large) |
 | part of a file by `Range` | no, the server ignores the request and sends the whole file |
-| stop reading after the green CCD | **yes, not done yet.** Flats and template frames use only the green CCD, which ends at byte 11.8 of 17.7 million. Closing the connection there saves 33% of these frames, 26% of the whole download above (3.6 GB; 24 or 12 minutes). It is still one request at a time, and less load for the archive. To be settled: with `--keep-raw` the whole file is needed, and the template keeps a checksum of the whole file |
+| stop reading after the green CCD | **yes, done** for flats and template frames, see below |
 | keep the flats | done already: 11 MB per night in the cache, used again by every star and every new run |
-| share hot-star frames between stars of one night | yes, not done: their spectra (about 0.5 MB each) could be kept in the cache like the flats. It saves up to 6 frames for a star whose template night was used before; nothing for a single star |
+| share hot-star frames between stars of one night | possible, not done: see below |
 | fewer than 10 flats per night, or one flat for several nights | no, this changes the velocities (other flats: 1 to 2 m/s, [defaults.md](defaults.md)) |
+
+### Flats and template frames: only up to the green CCD
+
+| use | parts of the file that are read (`iodc/hires.py`, `iodc/nights.py`) | fetched |
+|---|---|---|
+| quartz flat | header, CCD 2 (green): `electrons(det=2)` | 11.8 MB |
+| template: star without iodine, hot stars through iodine | header (times, set-up), CCD 2; no activity orders | 11.8 MB |
+| star through iodine | header, CCD 2, and CCD 1 and 3 for Ca II H & K and H-alpha | the whole file, 17.7 MB |
+
+`archive.frame` reads the answer block by block, takes the sizes from the FITS headers, and closes the connection after the last byte of CCD 2; only then may the next request
+start. If the connection breaks before that byte, the frame is asked for again. The part stays in memory: it is never written to the disk, and the log says how many
+frames were partial. With `--keep-raw` whole files are fetched. A whole file that is in the raw folder is used.
+
+For the run above (60 nights, 801 frames), an estimate: 14.2 -> 10.5 GB kept (26% less). When the connection is closed, some more data are already on the way: in three real requests
+13.1 to 13.4 MB came in for each 11.8 MB, so about 11.4 GB are really sent (19% less). The three requests took 2.7 to 3.2 s each, no clear gain over whole files (2.3 to 3.4 s):
+the archive needs part of the time to find the file. On a slower line the gain is larger. All three were answered normally; what the archive's own logs say is not known to us.
+
+Same results: frame HI.20100928.37218, first part against the whole file: same bytes, same spectrum, errors, wavelengths and traces.
+
+Checksums: the archive sends none, so nothing was ever checked against it; the program only records the SHA-256 of each file. For a partial frame it records that of the
+part, with its length: `<sha256> (first 11816640 bytes)`; `head -c 11816640 FILE | sha256sum` gives the same. What is lost is the record of the other two CCDs, which were not used.
+
+### Why hot-star frames are not shared
+
+It would save at most 6 frames (71 MB, below 1% of a run like the one above), and only for a second star with the same template night. The spectra depend on the flat, the rules and the version
+of the program, and their times and velocities on the star, so a store of them needs its own names, checks and cleaning up. That is not simple, and a mistake there would spoil templates.
