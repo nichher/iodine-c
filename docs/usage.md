@@ -57,7 +57,8 @@ tested on such stars. What differs, and by how much: [defaults.md](defaults.md).
 ## What it cannot do
 
 - Only Keck/HIRES, CCD mosaic (since August 2004), binning 3x1, the iodine set-up of the planet searches.
-- The star needs exposures without iodine, with a hot star seen through iodine the same night. Otherwise no template can be made.
+- The star needs exposures without iodine, with a hot star seen through iodine within 2 hours. Otherwise no template can be made. `--hot-hours 6` allows 6 hours,
+  only through the same slit; not tested for accuracy: look at the width of the instrument profile in the log (usually about 3 px).
 - At least 3 nights for velocities, 8 for a period search. Lines broader than about 50 km/s are refused.
 - **A period that the data cover less than one and a half times is not usable.** The report then gives no period, amplitude or mass.
 - Absolute velocities are good to a few hundred m/s only.

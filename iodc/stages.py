@@ -107,19 +107,36 @@ def observations(S, per_exposure=False, midpoint='flux'):
 
 
 # ---------------------------------------------------------------- template
-def hot_candidates(listing, frame, hours=2.0, n=6):
-    """Iodine exposures of hot stars near a template exposure. Keck observers take them just before and after; they are named by HR number."""
+HOT_HOURS = 2.0      # default window; a longer one is a choice of the user (--hot-hours), because the instrument profile drifts during a night
+
+
+def hot_candidates(listing, frame, hours=None, n=6, same_slit=None):
+    """Iodine exposures of hot stars near a template exposure. Keck observers take them just before and after; they are named by HR number.
+    Same slit, so the same instrument profile: with the rules `next`, and always when `hours` is given."""
+    if same_slit is None: same_slit = not rules.frozen() or hours is not None
     ut = lambda r: float(r['koaid'][12:]); C = [r for r in listing if r['koaimtyp'] == 'object' and r['iodin'].upper().startswith('T') and not archive.supported(r) and archive.key(r['targname']).startswith('HR')
-                                                 and abs(ut(r) - ut(frame)) < 3600 * hours and abs(archive.num(r['echangl']) - archive.num(frame['echangl'])) < 2.6e-4 and (rules.frozen() or r['deckname'] == frame['deckname'])]      # same slit, so the same instrument profile
+                                                 and abs(ut(r) - ut(frame)) < 3600 * (hours or HOT_HOURS) and abs(archive.num(r['echangl']) - archive.num(frame['echangl'])) < 2.6e-4 and (not same_slit or r['deckname'] == frame['deckname'])]
     return sorted(C, key=lambda r: abs(ut(r) - ut(frame)))[:n]
 
 
-def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1):
+def choose_hot(listing, frame, hours=None, log=lambda m: None):
+    """hot_candidates, or a FrameError that says what there is instead. Hot stars of another slit, which the default rules allow, are reported."""
+    slit = frame['deckname']; H = hot_candidates(listing, frame, hours); other = sorted({r['deckname'] for r in H} - {slit})
+    if other: log(f"WARNING: hot stars through other slits ({', '.join(other)}) than the star ({slit}) are used: the instrument profile, and with it the template, may be wrong. --hot-hours {hours or HOT_HOURS:g} allows only the same slit")
+    if H: return H
+    w = hours or HOT_HOURS; off = lambda r: abs(float(r['koaid'][12:]) - float(frame['koaid'][12:])) / 3600; far = hot_candidates(listing, frame, 24, 1, True); wrong = sorted({r['deckname'] for r in hot_candidates(listing, frame, w, 99, False)} - {slit}); why = f'no hot star was observed through iodine near the template exposures (within {w:g} h, slit {slit})'
+    if wrong: why += f"; only through other slits ({', '.join(wrong)}), which have another instrument profile than {slit}"
+    if far: why += f'; the nearest one with the same slit is {off(far[0]):.1f} h away: --hot-hours allows a longer window, at the price of a less certain instrument profile'
+    raise hires.FrameError(why)
+
+
+def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1, hot_hours=None):
     """Tries the template nights, narrow slits first, then by light collected, until one works with a sharp instrument profile. file: use this template.npz."""
     if file: newtemplate.load(file); shutil.copy(file, S.path('template.npz'))
     if os.path.exists(S.path('template.npz')):
         t = newtemplate.load(S.path('template.npz')); out = set(t[1].get('star_frames', [])) - {r['koaid'] for d in P['template_nights'].values() for r in d}
         if out and not file: S.log(f"WARNING: the template of {t[1].get('night')} in this folder uses exposures that the present choice leaves out ({', '.join(sorted(out))}). Use --fresh to make a new one")
+        if hot_hours is not None and not file and t[1].get('hot_hours') != hot_hours: S.log('WARNING: the template in this folder was made without this --hot-hours. Use --fresh to make a new one')
         return t
     A = atlas(S.cache); af = atlas_file(S.cache); work = os.path.join(S.cache, 'work'); T = P['template_nights']; slit = lambda d: {'B1': 0, 'B2': 0, 'B3': 0, 'B4': 1, 'B5': 1}.get(T[d][0]['deckname'], 1 if T[d][0]['deckname'][:1] == 'C' else 2)      # narrow slits first: a sharper spectrum
     order = [date] if date else sorted(T, key=lambda d: (slit(d), -sum(archive.num(r['sig2nois'], 0) ** 2 for r in T[d][:8])))
@@ -130,8 +147,7 @@ def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1):
     for d in order[:6]:
         try:
             if d not in T: raise hires.FrameError('no exposure without iodine on this date')
-            rows = T[d][:5]; hot = hot_candidates(archive.night(d, S.cache), rows[len(rows) // 2])
-            if not hot: raise hires.FrameError('no hot star was observed through iodine near the template exposures')
+            rows = T[d][:5]; hot = choose_hot(archive.night(d, S.cache), rows[len(rows) // 2], hot_hours, S.log)
             S.log(f'template: {d}, {len(rows)} exposures without iodine, {len(hot)} of hot stars'); pf = nights.flat_file(work, nights.pixel_flat(d, rows[0], work, S.cache, S.log, raw=S.raw, keep_raw=keep_raw)); H = []; F = []
             for r, x in zip(hot, jobs.frames([(r, pf, S.raw, S.info, af, None, False, keep_raw) for r in hot], njobs)):
                 if isinstance(x, str): S.log(f"{r['koaid']}: {x}"); continue
@@ -150,7 +166,7 @@ def make_template(S, P, date=None, keep_raw=False, file=None, njobs=1):
             c = q['line_content'] = newtemplate.line_content(tem)
             if c < 0.02: raise Unusable(f"{S.info['name']} has almost no sharp spectral lines (line content {c:.3f}, at least 0.02 needed): it is too hot or spins too fast (above about 50 km/s) for this method")
             if c < 0.045: S.log(f"WARNING: weak or broad spectral lines (line content {c:.3f}): expect velocity errors several times larger than for a slowly rotating solar-type star")
-            q.update(night=d, star_frames=[f['koaid'] for f in F], hot_frames=[h['koaid'] for h in H], snr=float(np.sqrt(sum(f['snr'] ** 2 for f in F))), snr_hot=float(np.sqrt(sum(h['snr'] ** 2 for h in H))), sha256={g['koaid']: g['sha256'] for g in F + H})
+            q.update(night=d, star_frames=[f['koaid'] for f in F], hot_frames=[h['koaid'] for h in H], slit=rows[0]['deckname'], hot_slits=sorted({h['deck'] for h in H}), hot_hours=hot_hours, snr=float(np.sqrt(sum(f['snr'] ** 2 for f in F))), snr_hot=float(np.sqrt(sum(h['snr'] ** 2 for h in H))), sha256={g['koaid']: g['sha256'] for g in F + H})
             S.log(f"template made: S/N {q['snr']:.0f}, hot star S/N {q['snr_hot']:.0f}, fit residual {100 * q['hot_rms']:.2f}%, instrument profile {q['lsf_fwhm_px']:.2f} px wide")
             if best is None or q['lsf_fwhm_px'] < best[1]['lsf_fwhm_px']: best = (tem, q)
             if q['lsf_fwhm_px'] <= 4 or date or rules.frozen(): break

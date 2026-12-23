@@ -23,6 +23,13 @@ def _nights(s):
     return _dates(s)
 
 
+def _hours(s):
+    try: h = float(s)
+    except ValueError: h = 0
+    if not 0 < h <= 12: raise argparse.ArgumentTypeError('hours must be more than 0 and at most 12')
+    return h
+
+
 def parser():
     P = argparse.ArgumentParser(prog='iodine-c', description='Barycentric radial velocities from public Keck/HIRES iodine spectra: from the name of a star to one velocity per night.', epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter); sub = P.add_subparsers(dest='cmd', required=True, metavar='command')
     P.add_argument('--version', action='version', version='iodine-c ' + _version()); P.add_argument('--debug', action='store_true', help='show the full error trace')
@@ -39,12 +46,13 @@ def parser():
         if science: p.add_argument('--science', choices=rules.NAMES, help=argparse.SUPPRESS)
         p.add_argument('--profile', help='"v2", or a profile.json (default: the star\'s own)'); p.add_argument('--cores', type=int, default=0, help='CPU cores for the fit (default: --jobs, else 1)'); p.add_argument('--per-exposure', action='store_true', help='also one velocity per exposure (exposure.csv)'); p.add_argument('--midpoint', choices=('flux', 'geometric'), help='time of an exposure: flux = from the exposure meter where the header has it (default), geometric = half the exposure time (default with --profile v2)')
     def jobopt(p): p.add_argument('--jobs', type=int, default=1, help='frames fetched and extracted at the same time (default 1; downloads still go one by one, so 2 to 6 are useful). Also the CPU cores of the fit unless --cores is given'); p.add_argument('--memory', type=float, metavar='GB', help='memory the program may use; the number of jobs is cut to fit (default: 70%% of what is free)'); p.add_argument('--science', choices=rules.NAMES, help='rules for spectra and velocities: v3.0 (default) = the frozen method with a safe choice of exposures; frozen = exactly the rules of the held-out test; next = with later corrections, not tested on held-out stars (docs/defaults.md)'); p.add_argument('--raw', metavar='DIR', help='folder of raw frames named <KOAID>.fits: those already there are not fetched again. NOTE: each one is deleted when its night is stored, unless --keep-raw is given'); p.add_argument('--max-raw-gb', type=float, metavar='GB', help='about how much fetched raw data may wait on the disk at one time (default: 2 frames per job)'); p.add_argument('--quiet', action='store_true', help='print no names, dates or velocities, only counts; everything else goes to run.log in the output folder')
-    def runopt(p): choice(p); fitopt(p, False); jobopt(p); p.add_argument('--dry-run', action='store_true', help='only show the plan and the estimate'); p.add_argument('--fresh', action='store_true', help='throw away earlier results of the star and start again'); p.add_argument('--keep-raw', action='store_true', help='do not delete the raw frames (18 MB each); without this each one is deleted as soon as it is extracted')
+    def hotopt(p): p.add_argument('--hot-hours', type=_hours, metavar='H', help='template: use hot stars taken within H hours of the star, and only through the same slit (default: 2 hours; the default rules then also take other slits, with a warning). Longer windows rescue stars without a near hot star, but the instrument profile may have changed')
+    def runopt(p): choice(p); fitopt(p, False); jobopt(p); hotopt(p); p.add_argument('--dry-run', action='store_true', help='only show the plan and the estimate'); p.add_argument('--fresh', action='store_true', help='throw away earlier results of the star and start again'); p.add_argument('--keep-raw', action='store_true', help='do not delete the raw frames (18 MB each); without this each one is deleted as soon as it is extracted')
     p = add('run', 'everything: find, extract, fit, combine, planets, report'); runopt(p); p.add_argument('--template-date', help='night to make the template from'); p.add_argument('--template', help='template.npz to use instead of making one'); p.add_argument('--mstar', type=float, help='mass of the star in solar masses, for minimum planet masses')
     p = sub.add_parser('batch', help='run many stars from a list; a star that fails does not stop the others', description='The list has one star per line. For stars given by hand add, separated by commas: ra, dec (degrees), pmra, pmdec (mas/yr), parallax (mas), rv (km/s). Lines starting with # are ignored. The outcome of every star (ok, skipped, failed) is written to batch.csv; stars that are complete are skipped when the command is given again.')
     p.add_argument('list'); p.add_argument('--out', default='.', help='where the folders of the stars are made'); p.add_argument('--cache'); runopt(p)
     p = add('find', 'list the public iodine nights and write plan.json'); choice(p); p.add_argument('--science', choices=rules.NAMES, help='see iodine-c run --help')
-    p = add('extract', 'fetch and extract the nights of plan.json and make the template'); jobopt(p); p.add_argument('--keep-raw', action='store_true'); p.add_argument('--template-date'); p.add_argument('--template')
+    p = add('extract', 'fetch and extract the nights of plan.json and make the template'); jobopt(p); p.add_argument('--keep-raw', action='store_true'); p.add_argument('--template-date'); p.add_argument('--template'); hotopt(p)
     fitopt(add('fit', 'fit all extracted nights')); fitopt(add('combine', 'write night.csv, activity.csv and chunks.npz'))
     for n, t in (('planets', 'periodogram, orbits, detection limits and warnings from night.csv'), ('report', 'write report.html')):
         p = add(n, t); p.add_argument('--mstar', type=float); p.add_argument('--max-planets', type=int, default=2)
@@ -147,7 +155,7 @@ def execute(a):
         if a.cmd == 'find' or a.dry_run: return
         if shutil.disk_usage(S.dir).free < (e['disk_mb'] + 500) * 1e6: raise RuntimeError(f"not enough disk space: about {e['disk_mb'] / 1000 + .5:.1f} GB must be free")
     if a.cmd in ('run', 'extract'): 
-        P = stages.plan(S); tem = lambda: stages.make_template(S, P, g('template_date'), a.keep_raw, g('template'), nj); have = g('template') or os.path.exists(S.path('template.npz'))
+        P = stages.plan(S); tem = lambda: stages.make_template(S, P, g('template_date'), a.keep_raw, g('template'), nj, g('hot_hours')); have = g('template') or os.path.exists(S.path('template.npz'))
         if not P['template_nights'] and not have: tem()      # says why this star cannot be done, before anything is fetched
         if have or not rules.frozen(): tem()
         stages.extract(S, P, a.keep_raw, njobs=nj, max_raw_gb=g('max_raw_gb')); tem()
@@ -178,7 +186,7 @@ def _batch(a):
     from . import nights, stages
     from .stages import read_csv, write_csv
     import numpy as np
-    L = read_list(a.list); rows = []; os.makedirs(a.out, exist_ok=True); want = json.dumps([a.nights, a.start, a.end, a.profile, a.per_exposure, a.midpoint, a.science or rules.name(), a.radius, a.also, nights.RULES])
+    L = read_list(a.list); rows = []; os.makedirs(a.out, exist_ok=True); want = json.dumps([a.nights, a.start, a.end, a.profile, a.per_exposure, a.midpoint, a.science or rules.name(), a.radius, a.also, nights.RULES] + [a.hot_hours] * (a.hot_hours is not None))
     for i, (name, hand) in enumerate(L):
         b = copy.copy(a); b.cmd, b.star, b.star_file, b.mstar, b.template_date, b.max_planets = 'run', name, None, None, None, 2; [setattr(b, k, (hand or {}).get(k)) for k in ('ra', 'dec', 'pmra', 'pmdec', 'parallax', 'rv')]
         d = os.path.join(a.out, key(name)); done = os.path.join(d, 'batch.done'); t = time.time(); _say(f'star {i + 1} of {len(L)}', f': {name}')

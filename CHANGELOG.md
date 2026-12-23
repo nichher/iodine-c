@@ -8,6 +8,8 @@
 - Flats and template frames are fetched only up to the end of the green CCD, the only one used there: 11.8 instead of 17.7 MB each, about a quarter less for a typical star. Whole files
   with `--keep-raw`. Same results. The template records the checksum of the part.
 - A file that ends too early is fetched again or left out with a reason; before, one that ended before the green CCD stopped the program.
+- `--hot-hours H`: use hot stars taken up to H hours (at most 12) from the template exposure, always through the same slit. Without it nothing changes, but the log now warns
+  when the hot star went through another slit, and says how far away the nearest hot star with the same slit is when there is none.
 
 ## 3.0.0 (2026-12-22)
 
