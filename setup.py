@@ -14,7 +14,8 @@ def compile_all(target):
     if not cc: sys.exit('iodine-c needs a C compiler (gcc or clang)')
     for name, (src, extra) in LIBS.items():
         base = [cc, '-std=gnu11', '-O3', *extra, '-fno-math-errno', '-fno-trapping-math', '-fPIC', '-shared', '-o', os.path.join(target, name), src, '-lm']
-        for opt in (NATIVE + ['-fopenmp'], ['-fopenmp'], NATIVE, []):      # clang on macOS has no OpenMP and may refuse -march=native
+        wide = ['-mprefer-vector-width=512'] if NATIVE and 'iodk' in name else []      # whole 64-byte vectors where the processor has them; other processors' compilers refuse the option
+        for opt in ([*wide, *NATIVE, '-fopenmp'], NATIVE + ['-fopenmp'], ['-fopenmp'], wide + NATIVE, NATIVE, []):      # clang on macOS has no OpenMP and may refuse -march=native
             r = subprocess.run(base[:3] + opt + base[3:], capture_output=True, text=True)
             if r.returncode == 0: break
         else: sys.exit(f'compiling {src} failed:\n{r.stderr}')

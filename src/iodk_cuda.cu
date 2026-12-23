@@ -23,6 +23,46 @@ static int dev_down(void *h, const void *d, size_t b) { return cudaMemcpy(h, d, 
 static size_t dev_free_bytes(void) { size_t f = 0, t = 0; cudaMemGetInfo(&f, &t); return f; }
 #endif
 
+/* coefficients of all chunks in one pool, to be sent to the device (the CPU driver prepares each chunk just before it is fitted) */
+typedef struct {
+    int n, ntem;
+    int *afirst, *an;      /* atlas window of each chunk: first knot and number of knots (0: chunk not usable) */
+    long *aoff;            /* offset of the chunk's atlas coefficients in ac */
+    double *ac, *tc;       /* pooled atlas coefficients; template coefficients [n][4*(ntem-1)] */
+    long nac;
+} iodk_prep;
+
+static void iodk_prep_free(iodk_prep *q) {
+    free(q->afirst); free(q->an); free(q->aoff); free(q->ac); free(q->tc);
+    memset(q, 0, sizeof *q);
+}
+
+/* window [n][2]: wavelengths the atlas window of each chunk must enclose (the ends of the starting model) */
+static int iodk_prepare(iodk_prep *q, int n, const double *awave, const double *aflux, int natlas, const double *twave,
+                        const double *tflux, int ntem, const double *window) {
+    int i, maxn = ntem;
+    long tot = 0;
+    double *work;
+    memset(q, 0, sizeof *q);
+    q->n = n; q->ntem = ntem;
+    q->afirst = (int *)calloc(n, sizeof(int)); q->an = (int *)calloc(n, sizeof(int)); q->aoff = (long *)calloc(n + 1, sizeof(long));
+    q->tc = (double *)calloc((size_t)n * 4 * (ntem - 1), sizeof(double));
+    if (!q->afirst || !q->an || !q->aoff || !q->tc) { iodk_prep_free(q); return -1; }
+    for (i = 0; i < n; i++) {
+        int m = iodk_window(awave, natlas, twave + (size_t)i * ntem, tflux + (size_t)i * ntem, ntem, window + 2 * (size_t)i, &q->afirst[i]);
+        q->an[i] = m; q->aoff[i] = tot; tot += m ? 4 * (m - 1) : 0;
+        if (m > maxn) maxn = m;
+    }
+    q->aoff[n] = tot; q->nac = tot;
+    q->ac = (double *)calloc(tot > 0 ? tot : 1, sizeof(double));
+    work = (double *)malloc(5 * (size_t)maxn * sizeof(double));
+    if (!q->ac || !work) { free(work); iodk_prep_free(q); return -1; }
+    for (i = 0; i < n; i++)
+        if (q->an[i] && iodk_coeffs(q->an[i], awave + q->afirst[i], aflux + q->afirst[i], ntem, twave + (size_t)i * ntem, tflux + (size_t)i * ntem,
+                                    q->ac + q->aoff[i], q->tc + (size_t)i * 4 * (ntem - 1), work)) q->an[i] = 0;
+    free(work);
+    return 0;
+}
 typedef struct { /* device pointers of one batch; all per-chunk arrays are indexed from the batch start */
     iodk_cfg c;
     int n, ntem, has_ltab, has_prior;

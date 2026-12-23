@@ -5,7 +5,9 @@ CFLAGS ?= -std=gnu11 -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-t
 # The shared kernel (src/iodk_kernel.h) is compiled with contraction OFF so that the CPU and GPU builds do the same arithmetic.
 # fma() is called explicitly in one place; -mfma makes it one instruction on x86 (drop KARCH on other CPUs).
 KARCH ?= -march=native
-KFLAGS = -O3 $(KARCH) -ffp-contract=off -fno-math-errno -fno-trapping-math -Wall -Wextra -fPIC -shared
+# whole 64-byte vectors on x86 processors that have them (gcc and clang would use half); only if the compiler knows the option
+KVEC ?= $(shell $(CC) -mprefer-vector-width=512 -E -x c /dev/null >/dev/null 2>&1 && echo -mprefer-vector-width=512)
+KFLAGS = -O3 $(KARCH) $(KVEC) -ffp-contract=off -fno-math-errno -fno-trapping-math -Wall -Wextra -fPIC -shared
 all: iodc/libiodc.so iodc/libioex.so iodc/libiodk_cpu.so iodc/libiodk_emu.so
 iodc/libiodc.so: src/iodc.c src/iodc.h
 	$(CC) $(CFLAGS) -fopenmp -fPIC -shared -o $@.tmp src/iodc.c -lm

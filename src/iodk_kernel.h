@@ -80,7 +80,7 @@ IODK_FN int iodk_np(const iodk_cfg *c) { return K_LSF + c->nlsf; }
 #define IODK_PAD(m) (((long)(m) + 7) / 8 * 8)
 IODK_FN long iodk_ws_size(const iodk_cfg *c) {
     long nf = iodk_nf(c), nk = iodk_nk(c), n = c->npix, np = iodk_np(c), ng = c->ngauss > 0 ? c->ngauss : 1, nl = c->nlsf > 0 ? c->nlsf : 1;
-    long base = 12 * IODK_PAD(nf) + 9 * IODK_PAD(nk) + IODK_PAD(nl * nk) + 2 * IODK_PAD(ng * nk) + IODK_PAD(ng) + 5 * IODK_PAD(n) + IODK_PAD(np * n)
+    long base = 12 * IODK_PAD(nf) + 9 * IODK_PAD(nk) + IODK_PAD(nl * nk) + IODK_PAD(ng * nk) + ng * IODK_PAD(nk) + IODK_PAD(ng) + 5 * IODK_PAD(n) + IODK_PAD(np * n)
                 + 2 * IODK_PAD(np * np) + 6 * IODK_PAD(np);
 #if IODK_VEC
     base += IODK_PAD(c->os * (n + 2 * c->hw + 1)) + 8 * IODK_PAD(n) + 2 * IODK_PAD(nf) + IODK_PAD(ng * nk) + (np + 8) * (n + 9);   /* ph, lane, ia and it, mgt, jt */
@@ -228,7 +228,7 @@ IODK_FN void iodk_ws_init(const iodk_cfg *c, iodk_ws *w, double *b) {
     IODK_CUT(Sb, nf); IODK_CUT(FI, nf); IODK_CUT(FT, nf); IODK_CUT(Bq, nf);
     IODK_CUT(L, nk); IODK_CUT(R, nk); IODK_CUT(Rd, nk);
     IODK_CUT(dL, nl * nk);
-    IODK_CUT(mg0, ng * nk); IODK_CUT(g1, ng * nk);
+    IODK_CUT(mg0, ng * nk); IODK_CUT(g1, ng * IODK_PAD(nk));
     IODK_CUT(y0, nk); IODK_CUT(y1, nk); IODK_CUT(k0, nk); IODK_CUT(k1, nk); IODK_CUT(df, nk); IODK_CUT(xk, nk);
     IODK_CUT(amp, ng);
     IODK_CUT(cont, n); IODK_CUT(conv, n); IODK_CUT(m0, n); IODK_CUT(m1, n); IODK_CUT(res, n);
@@ -269,11 +269,12 @@ IODK_FN int iodk_lsf_mg(const iodk_cfg *c, iodk_ws *w, const double *p) {
                 const double *IODK_RESTRICT Gg = w->mg0 + g * nk;
                 for (j = 0; j < nk; j++) y[j] += a * Gg[j];
             } else {
-                double *IODK_RESTRICT Gg = w->g1 + g * nk;
+                double *IODK_RESTRICT Gg = w->g1 + g * IODK_PAD(nk);
 #if IODK_VEC
                 double *IODK_RESTRICT arg = w->R; /* free here: iodk_model fills it after the LSF */
                 for (j = 0; j < nk; j++) { double u = (xk[j] + sh) * is; arg[j] = 0.5 * u * u; }
-                iodk_expm_arr(nk, arg, Gg);
+                for (; j < IODK_PAD(nk); j++) arg[j] = 0; /* whole vectors */
+                iodk_expm_arr((int)IODK_PAD(nk), arg, Gg);
 #else
                 for (j = 0; j < nk; j++) { double u = (xk[j] + sh) * is; Gg[j] = iodk_expm(0.5 * u * u); }
 #endif
@@ -319,7 +320,7 @@ IODK_FN void iodk_lsf_mg_deriv(const iodk_cfg *c, iodk_ws *w) {
     }
 #endif
     for (g = 0, q = 0; g < ng; g++) {
-        const double *IODK_RESTRICT b = w->g1 + g * nk;
+        const double *IODK_RESTRICT b = w->g1 + g * IODK_PAD(nk);
         double *IODK_RESTRICT d = w->dL + q * nk;
         double doff;
         if (g == cen) continue;
