@@ -4,6 +4,7 @@
 
 - Raw frames are extracted about 9 times faster (3.0 -> 0.3 s per frame, a flat field 2.6 -> 0.3 s; one core), with the same results to the last bit. The slow loops
   are now in C (`src/ioex.c`); `IODC_EXTRACT=python` uses the Python code. A whole run is still mostly download (`docs/speed_extract.md`).
+- Fixed: with an old astropy (6.1, which Python 3.10 gets) blank pixels of a raw frame were read as zero counts instead of being left out.
 
 ## 3.0.0 (2026-12-22)
 
