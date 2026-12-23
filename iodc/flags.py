@@ -22,6 +22,8 @@ TEXT = {      # flag: (what it means, does the frame get left out)
     'check_orders': ('an order of the spectrum seems out of place (noticed only: the velocity is as the frozen rules give it)', False),
     'check_wavelength': ('the wavelength scale rests on few iodine lines (noticed only: the velocity is as the frozen rules give it)', False),
     'check_pieces': ('the pieces of spectrum contradict each other: do not use this velocity (noticed only: it is as the frozen rules give it)', False),
+    'check_shift': ('the lines of the star are not where the fit puts them, or are not found, or two stars are seen: do not use this velocity (noticed only; --science next searches a wide range of velocities)', False),
+    'lost_shift': ('the lines of the star are not where the fit puts them, or are not found, or two stars are seen: no velocity is given', True),
     'inconsistent': ('the pieces of spectrum contradict each other (another star, or next to no light): no velocity is given', True),
     'few_chunks': ('fewer than half of the pieces of spectrum are usable: no velocity is given', True),
 }

@@ -107,10 +107,12 @@ def nightly(O, R, v, tem, star):
     photon error and the scatter between the exposures."""
     n = len(O); out = {}; crx, ce = chromatic(np.where(v['ok'][:, None], v['V'], np.nan), tem.w0); out['crx_ms'], out['crx_err_ms'] = crx, ce; out['dlw_m2s2'], out['dlw_err_m2s2'] = combine_width(R)
     X = {k: np.full((n, 2), np.nan) for k in ('halpha', 's_index')}; mean = lambda a, e: (np.nan, np.nan) if not np.isfinite(a).any() else (np.nanmean(a), max(np.sqrt(np.nansum(e ** 2)), np.nanstd(a, ddof=1) * np.sqrt(np.isfinite(a).sum()) if np.isfinite(a).sum() > 1 else 0) / np.isfinite(a).sum())
+    from .fit import moved
+    far = moved(R, O, tem)      # a close binary: the lines are looked for where they are
     for i, o in enumerate(O):
         z = o.meta
         if 'act_flux' not in z.files: continue
-        q = [indices(f, e, w, z['act_order'], star['rv0'] - b, s) for f, e, w, b, s in zip(*(z[a][o.index] for a in ('act_flux', 'act_err', 'act_wave', 'act_bvc', 'act_saturated')))]
+        q = [indices(f, e, w, z['act_order'], star['rv0'] - b + far[i], s) for f, e, w, b, s in zip(*(z[a][o.index] for a in ('act_flux', 'act_err', 'act_wave', 'act_bvc', 'act_saturated')))]
         q = [x for x in q if x['R'] > 0.25 * max(y['R'] for y in q)]      # an exposure cut short or through cloud has no usable blue light
         a = np.array([[x['halpha'], x['halpha_err']] if x.get('halpha_saturated', 0) < 0.002 else [np.nan, np.nan] for x in q]); X['halpha'][i] = mean(a[:, 0], a[:, 1]); s = np.array([s_index(x) for x in q]); X['s_index'][i] = mean(s[:, 0], s[:, 1])
     for k, a in X.items(): out[k], out[k + '_err'] = a.T

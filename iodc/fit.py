@@ -2,7 +2,7 @@
 the report needs. Same steps in the same order; tests/test_run.py checks that the velocities are identical."""
 import os, pickle
 import numpy as np
-from . import activity, combine, core, pipeline, template
+from . import activity, combine, core, pipeline, rules, shift, template
 
 LIGHT = ('p', 'err', 'chi2', 'nused', 'vel', 'verr', 'dv', 'order', 'mid', 'jd')
 KEEP = LIGHT + ('model', 'flux', 'sw', 'status')
@@ -20,8 +20,9 @@ def _keep(path, fn):
 def _slim(r): return {k: (r[k].astype(np.float32) if k in ('model', 'flux', 'sw') else r[k]) for k in KEEP if k in r}
 
 
-def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
-    """niter rounds of template improvement; every night is measured with a template made without it.
+def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, start=None, **opt):
+    """niter rounds of template improvement; every night is measured with a template made without it. start: where the fit of each night begins, m/s against
+    the expected velocity (starts(); None: at zero).
     With fewer than 4 nights the template is not improved. Returns one light result per night (chunk arrays), and the full template."""
     dates = [getattr(o, 'date', o.night) for o in O]; nd = len(set(dates))
     if nd < 4 and niter: log(f'only {nd} nights: the template is used as it is, without improvement'); niter = 0
@@ -29,10 +30,11 @@ def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
         os.makedirs(cache, exist_ok=True); done = os.path.join(cache, 'template.pkl')
         if os.path.exists(done) and all(os.path.exists(os.path.join(cache, f'final_{o.night}.pkl')) for o in O): return [_keep(os.path.join(cache, f'final_{o.night}.pkl'), None) for o in O], _keep(done, None)
     f = lambda name: os.path.join(cache, name + '.pkl') if cache else None
+    place = [None if start is None or not start[i] else tem.bvc - o.bvc + start[i] for i, o in enumerate(O)]      # the pieces are cut out where the lines are
     T = tem; loo = [tem.flux.copy() for _ in O] if niter else [tem.flux] * len(O)
     for k in range(1, niter + 1):
         F = pipeline.Fitter(atlas, T, nthreads=nthreads, **opt); R = []
-        for i, o in enumerate(O): R.append(_keep(f(f'round{k}_{o.night}'), lambda: _slim(F(o)))); log(f'round {k} of {niter}: night {i + 1} of {len(O)}') if (i + 1) % 10 == 0 or i + 1 == len(O) else None
+        for i, o in enumerate(O): R.append(_keep(f(f'round{k}_{o.night}'), lambda: _slim(F(o, dv=place[i])))); log(f'round {k} of {niter}: night {i + 1} of {len(O)}') if (i + 1) % 10 == 0 or i + 1 == len(O) else None
         S = template.Stack(atlas, T, R, lsf=opt.get('lsf')); full = S.solve(())[0].flux
         for g in sorted(set(dates)):      # everything taken on the night being measured is left out
             i = {j for j, d in enumerate(dates) if d == g}; dT = S.solve(i)[0].flux - T.flux
@@ -41,7 +43,7 @@ def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
     out = []
     for i, o in enumerate(O):
         def last():
-            Ti = tem.copy(flux=loo[i]); r = pipeline.Fitter(atlas, Ti, nthreads=nthreads, **opt)(o); s = {k: r[k] for k in LIGHT if k in r}
+            Ti = tem.copy(flux=loo[i]); r = pipeline.Fitter(atlas, Ti, nthreads=nthreads, **opt)(o, dv=place[i]); s = {k: r[k] for k in LIGHT if k in r}
             s['rms'] = np.nanstd(np.where(r['sw'] > 0, r['flux'] / r['model'] - 1, np.nan), 1); s['photon'] = _photon(o, r, Ti); s.update(activity.line_width(r, Ti, atlas, opt)); return s
         out.append(_keep(f(f'final_{o.night}'), last))
     if cache: _keep(f('template'), lambda: T)
@@ -49,6 +51,29 @@ def chain(O, tem, atlas, niter=2, cache=None, log=print, nthreads=1, **opt):
         for g in os.listdir(cache):
             if g.startswith('round'): os.remove(os.path.join(cache, g))
     return out, T
+
+
+def search(O, tem, atlas):
+    """Looks for the star's lines in every spectrum over a wide range of velocities (iodc/shift.py); the answer is kept as o.search."""
+    S = shift.Search(atlas, tem)
+    for o in O: o.search = S(o)
+
+
+def starts(O):
+    """Where the fit begins: the frozen fit always at zero, `next` at the peak of the search if that is clear and far away."""
+    return None if rules.frozen() else [o.search['shift'] if o.search['clear'] and abs(o.search['shift']) > shift.FAR else 0.0 for o in O]
+
+
+def moved(R, O, tem):
+    """Where each fit began, m/s against the expected velocity (0 for a start at zero)."""
+    return np.array([r['dv'] - (tem.bvc - o.bvc) for r, o in zip(R, O)])
+
+
+def lost(R, O, tem):
+    """True where the fitted velocity cannot be trusted: the lines are not seen, two stars are seen, or the fit ended somewhere else."""
+    import warnings
+    with warnings.catch_warnings(): warnings.simplefilter('ignore'); v = np.array([np.nanmedian(r['vel'] - r['dv']) for r in R]) + moved(R, O, tem)
+    return np.array([not o.search['clear'] or np.isfinite(x) and abs(x - o.search['shift']) > shift.AGREE for o, x in zip(O, v)], bool)
 
 
 def _photon(o, r, tem):
@@ -106,12 +131,15 @@ def air_scale(lam):
 FLOOR = 1.0      # m/s added to every error in version 3 (quadrature): from the steady tuning stars, includes the jitter of quiet stars
 
 
-def velocities(R, O, tem, star, base='v3.0', drop_torn=True):
+def velocities(R, O, tem, star, base='v3.0', drop_torn=True, lost=None):
     """Velocities with errors. Version 3: err = sqrt((s formal)^2 + 1^2) m/s, where s (1 to 3) makes the median formal error equal to the scatter
     between random halves of the pieces; the air-wavelength correction is applied. base='v2': without that correction, no floor.
-    drop_torn: no velocity for rows whose pieces contradict each other; else they are only marked in `torn`."""
+    drop_torn: no velocity for rows whose pieces contradict each other; else they are only marked in `torn`. lost: rows that get no velocity (lost())."""
     from .stages import Unusable
     V = np.array([r['vel'] - r['dv'] for r in R]); dv = np.array([r['dv'] for r in R]); n = np.isfinite(V).sum(1); ok = n >= np.ceil(MIN_SHARE * V.shape[1])
+    if lost is not None and lost.any():
+        ok &= ~lost
+        if ok.sum() < 3: raise Unusable(f'the lines of the star are not found where the fit puts them, or not at all, on {lost.sum()} of {len(R)} nights (flag lost_shift): fewer than 3 nights are left')
     if ok.sum() < 1: raise Unusable('no night has enough usable pieces of spectrum')
     if ok.sum() < 3: raise Unusable(f'{ok.sum()} usable nights: at least 3 are needed to combine the pieces of spectrum')
     if base != 'v2' and 'p' in R[0] and not star.get('invented'): lam = np.nanmedian(np.array([r['p'][:, core.W0] for r in R]), 0); V = V + np.array([r['vel'] for r in R]) * np.nan_to_num(air_scale(np.where(np.isfinite(lam), lam, 5500.0)))

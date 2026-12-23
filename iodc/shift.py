@@ -9,8 +9,9 @@ from . import data, hires
 CL = data.CL
 RANGE = 250e3      # m/s on both sides of the expected velocity
 STEP = 600.0       # m/s, about half a pixel
-NEAR = 2000.0      # m/s: smaller shifts are left to the fit, which then starts where it always did; and the largest disagreement that is accepted
-CLEAR = 8.0        # height of the peak above the scatter of the rest of the correlation, in units of that scatter, for a sure identification
+FAR = 5000.0       # m/s: smaller shifts are left to the fit, which then starts where it always did (it finds shifts up to about 10 km/s)
+AGREE = 2000.0     # m/s: a fit further than this from a clear peak is not at the star's lines
+CLEAR = 4.5        # height of the peak above the rest of the correlation, in units of the scatter of that rest: spectra without lines stay below 4, sharp lines give about 30
 RIVAL = 0.7        # a second peak at least this high makes the answer ambiguous (two stars in the slit)
 WIDTH = 25e3       # m/s: what belongs to one peak
 

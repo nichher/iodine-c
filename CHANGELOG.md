@@ -14,6 +14,9 @@
   lose the exposure with "no continuous spectral orders". The longer the exposure, the more often this happens. The default rules still leave such exposures out, but now say why. Template exposures whose orders are smoothly tilted against the hot star (refraction, up to 5 pixels over the 16 orders) are used too. Folders
   made with an earlier `next` must be started again (`--fresh`).
 - `--science next`: exposures whose end stamp comes a little late are no longer refused, and a wrong `EXPTIME` is corrected there too (`docs/midpoint.md`).
+- Large velocity shifts are no longer lost in silence. The fit starts at the velocity expected from the Earth's motion and cannot find shifts of more than about 10 km/s, such as those of close
+  binaries; it gave some wrong velocity without a word. Now the lines are also searched for over +-250 km/s by cross-correlation with the template. By default the velocities stay as they were, but a night
+  where the two disagree gets the flag `check_shift` and a warning. With `--science next` the fit starts where the lines are, and if it cannot be trusted there is no velocity (`lost_shift`).
 
 ## 3.0.0 (2026-12-22)
 

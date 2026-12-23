@@ -108,4 +108,60 @@ class ExposureLength(unittest.TestCase):
         for q in (h(0.1, 20, 330), h(200, 200, 330), h(500, 500, 330)): self.assertRaises(hires.FrameError, hires.length, q)
 
 
+class WideSearch(unittest.TestCase):
+    """A close binary moves by tens of km/s, far beyond the reach of a fit that starts at zero. Invented star, 8 nights."""
+
+    @classmethod
+    def setUpClass(cls):
+        from iodc import inject
+        from test_synthetic import fake
+        cls.atlas, cls.tem, O, _ = fake(nights=8); st = inject.stitch(cls.tem); cls.steady = O; cls.v = np.array([0., 200, 31e3, -45e3, 18e3, -22e3, 60e3, -100]); cls.O = []
+        for i, (o, v) in enumerate(zip(O, cls.v)): q = inject.synthetic(o, cls.tem, cls.atlas, v, cls.tem.bvc - o.bvc, 150, seed=i, stitched=st); q.night, q.date = f'n{i}', f'n{i}'; cls.O.append(q)
+        for i, o in enumerate(O): o.night = o.date = f'n{i}'
+
+    def setUp(self):
+        from iodc import rules
+        self.addCleanup(rules.use, 'v3.0'); self.star = dict(ra=10., dec=20., invented=True)
+
+    def measure(self, sc, O=None):
+        from iodc import fit, rules
+        rules.use(sc); O = O or self.O; fit.search(O, self.tem, self.atlas); R, _ = fit.chain(O, self.tem, self.atlas, log=lambda m: None, start=fit.starts(O)); return R, fit.lost(R, O, self.tem)
+
+    def test_search_alone(self):
+        from iodc import data, shift
+        S = shift.Search(self.atlas, self.tem)
+        for o, v in zip(self.O, self.v): r = S(o); self.assertTrue(r['clear'], r); self.assertLess(abs(r['shift'] - v), 300)
+        o = self.O[0]; rng = np.random.default_rng(0); q = data.Obs.from_arrays(rng.poisson(1e4, o.flux.shape).astype(float), np.full(o.flux.shape, 100.), o.wave.copy(), o.jd, o.bvc); self.assertFalse(S(q)['clear'])      # a spectrum without lines
+        a, b = self.O[2], self.O[3]; q = data.Obs.from_arrays(a.flux + b.flux, a.err, a.wave.copy(), a.jd, a.bvc); self.assertFalse(shift.Search(self.atlas, self.tem.copy(bvc=a.bvc))(q)['clear'])      # two equal stars
+
+    def test_default_rules_mark_the_night(self):
+        R, L = self.measure('v3.0'); far = np.abs(self.v) > 15e3; self.assertEqual(list(L), list(far)); self.assertTrue(all(r['dv'] == self.tem.bvc - o.bvc for r, o in zip(R, self.O)))
+
+    def test_next_finds_the_velocity(self):
+        from iodc import fit
+        R, L = self.measure('next'); self.assertFalse(L.any()); got = np.array([np.nanmedian(r['vel']) for r in R]) - [self.tem.bvc - o.bvc for o in self.O]; self.assertLess(np.abs(got - self.v).max(), 60)
+        q = fit.velocities(R, self.O, self.tem, self.star, lost=L); self.assertTrue(q['ok'].all())
+
+    def test_lost_nights_give_no_velocity(self):
+        from iodc import fit, stages
+        R, _ = self.measure('v3.0'); L = np.zeros(8, bool); L[2] = True; q = fit.velocities(R, self.O, self.tem, self.star, lost=L); self.assertTrue(np.isnan(q['rv'][2]))
+        with self.assertRaisesRegex(stages.Unusable, 'lines of the star'): fit.velocities(R, self.O, self.tem, self.star, lost=np.arange(8) > 1)
+
+    def test_steady_star_is_measured_as_before(self):
+        from iodc import fit
+        A, _ = fit.chain(self.steady, self.tem, self.atlas, log=lambda m: None)
+        for sc in ('v3.0', 'next'):
+            R, L = self.measure(sc, self.steady); self.assertFalse(L.any())
+            for a, r in zip(A, R): np.testing.assert_array_equal(a['vel'], r['vel'])
+
+    def test_files_and_flags(self):
+        """The whole star folder: flag, warning, no velocity under `next`."""
+        from iodc import example, fit, flags, rules, stages
+        for sc, name, fatal in (('v3.0', 'check_shift', False), ('next', 'lost_shift', True)):
+            rules.use(sc); self.assertEqual(flags.TEXT[name][1], fatal)
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(fit, 'lost', lambda R, O, tem: np.arange(len(O)) == 1), mock.patch.object(example, 'NIGHTS', 6), mock.patch.object(example, 'make', lambda f=example.make: f(6, 2, 12)):
+                S, _ = example.write(d); S.quiet = True; stages.do_combine(S); N = stages.read_csv(S.path('night.csv')); self.assertEqual([name in f for f in N['flags']], [i == 1 for i in range(6)]); self.assertEqual(list(np.isnan(N['rv_ms'])), [fatal and i == 1 for i in range(6)])
+                self.assertIn('WARNING', open(S.path('log.txt')).read()); self.assertEqual(len(json.load(open(S.path('result.json')))['wide_search']), 6)
+
+
 if __name__ == '__main__': unittest.main()

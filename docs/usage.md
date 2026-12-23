@@ -61,4 +61,5 @@ tested on such stars. What differs, and by how much: [defaults.md](defaults.md).
   only through the same slit; not tested for accuracy: look at the width of the instrument profile in the log (usually about 3 px).
 - At least 3 nights for velocities, 8 for a period search. Lines broader than about 50 km/s are refused.
 - **A period that the data cover less than one and a half times is not usable.** The report then gives no period, amplitude or mass.
+- Close binaries: shifts of more than about 10 km/s need `--science next`; the default marks such nights with `check_shift`. Two stars of similar brightness in one spectrum cannot be measured.
 - Absolute velocities are good to a few hundred m/s only.

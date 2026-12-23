@@ -194,8 +194,8 @@ def get_profile(S, O=None, tem=None, choice=None):
     p = profile.choose(S.info['name'], m); profile.save(p, f); return p
 
 
-def _fold(S, O, prof, tem, kind):
-    h = hashlib.sha256(json.dumps([prof['checksum'], [[o.night, o.ids, round(o.jd, 7)] for o in O], hashlib.sha256(tem.flux.tobytes()).hexdigest()]).encode()).hexdigest()[:12]; return S.path('fits', kind + '_' + h)
+def _fold(S, O, prof, tem, kind, start=None):
+    h = hashlib.sha256(json.dumps([prof['checksum'], *([start] if start and any(start) else []), [[o.night, o.ids, round(o.jd, 7)] for o in O], hashlib.sha256(tem.flux.tobytes()).hexdigest()]).encode()).hexdigest()[:12]; return S.path('fits', kind + '_' + h)
 
 
 def do_fit(S, choice=None, cores=1, per_exposure=False, midpoint=None):
@@ -203,10 +203,10 @@ def do_fit(S, choice=None, cores=1, per_exposure=False, midpoint=None):
     from . import fit, profile
     midpoint = midpoint or ('geometric' if choice == 'v2' else 'flux'); O = observations(S, per_exposure, midpoint)
     if not os.path.exists(S.path('template.npz')): raise FileNotFoundError('no template yet: run `iodine-c extract` first (it also makes the template)')
-    tem, _ = newtemplate.load(S.path('template.npz')); prof = get_profile(S, O, tem, choice); n, o = profile.options(prof); kind = 'exposure' if per_exposure else 'night'; folder = _fold(S, O, prof, tem, kind); o.pop('nthreads', None)
+    tem, _ = newtemplate.load(S.path('template.npz')); prof = get_profile(S, O, tem, choice); n, o = profile.options(prof); kind = 'exposure' if per_exposure else 'night'; fit.search(O, tem, atlas(S.cache)); start = fit.starts(O); folder = _fold(S, O, prof, tem, kind, start); o.pop('nthreads', None)
     for d in glob.glob(S.path('fits', kind + '_*')):
         if d != folder: shutil.rmtree(d)      # results of other nights or settings
-    R, T = fit.chain(O, tem, atlas(S.cache), n, folder, S.log, cores, **o); return O, R, tem, T, prof
+    R, T = fit.chain(O, tem, atlas(S.cache), n, folder, S.log, cores, start, **o); return O, R, tem, T, prof
 
 
 NIGHT = ('bjd_tdb', 'rv_ms', 'err_ms', 'err_photon_ms', 'n_chunks', 'chi2', 'snr', 'flags', 'frames')
@@ -230,17 +230,18 @@ def read_csv(path):
 def do_combine(S, choice=None, cores=1, per_exposure=False, midpoint=None):
     """night.csv, activity.csv and chunks.npz from the fits; with per_exposure=True exposure.csv, exposure_activity.csv and exposure_chunks.npz."""
     from . import activity, fit, flags
-    O, R, tem, T, prof = do_fit(S, choice, cores, per_exposure, midpoint); pre = 'exposure_' if per_exposure else ''; main = 'exposure.csv' if per_exposure else 'night.csv'; v = fit.velocities(R, O, tem, S.info, prof['base'], per_exposure or not rules.frozen()); fl = []
+    O, R, tem, T, prof = do_fit(S, choice, cores, per_exposure, midpoint); pre = 'exposure_' if per_exposure else ''; main = 'exposure.csv' if per_exposure else 'night.csv'; L = fit.lost(R, O, tem); drop = not rules.frozen(); v = fit.velocities(R, O, tem, S.info, prof['base'], per_exposure or drop, L if drop else None); fl = []
+    if L.any(): S.log(f"WARNING: {', '.join(o.night for o, x in zip(O, L) if x)}: {flags.TEXT['lost_shift' if drop else 'check_shift'][0]}")
     for i, o in enumerate(O):
-        use = set(o.ids); f = sorted({x for q in o.frames if q['koaid'] in use for x in q['flags']}); fl.append(f + (['check_pieces'] if v['torn'][i] and v['ok'][i] else []) + ([] if v['ok'][i] else ['inconsistent' if v['torn'][i] else 'few_chunks']))
+        use = set(o.ids); f = sorted({x for q in o.frames if q['koaid'] in use for x in q['flags']}); fl.append(f + (['check_pieces'] if v['torn'][i] and v['ok'][i] else []) + ([('lost_shift' if drop else 'check_shift')] if L[i] else []) + ([] if v['ok'][i] or drop and L[i] else ['inconsistent' if v['torn'][i] else 'few_chunks']))
     snr = [float(np.nanmedian(np.where(o.good, o.flux / o.err, np.nan))) for o in O]
     rows = [(f"{v['bjd'][i]:.6f}", *(round(float(v[k][i]), 3) for k in ('rv', 'err', 'err_photon')), int(v['n_chunks'][i]), round(float(v['chi2'][i]), 3), round(snr[i], 1), ' '.join(fl[i]), ' '.join(o.ids)) for i, o in enumerate(O)]
     write_csv(S.path(main), [r + (o.midpoint,) for r, o in zip(rows, O)] if per_exposure else rows, NIGHT + (('midpoint',) if per_exposure else ()))
     act = activity.nightly(O, R, v, tem, S.info); cols = [k for k in act]; write_csv(S.path(pre + 'activity.csv'), list(zip([f'{b:.6f}' for b in v['bjd']], *[[float(f'{x:.6g}') for x in act[k]] for k in cols])), ['bjd_tdb'] + cols)
     p = np.array([r['p'] for r in R]); from .core import IOD, LSF; shape = lsf_moments(p[:, :, LSF:], prof)
-    np.savez_compressed(S.path(pre + 'chunks.npz'), schema=SCHEMA, night=[o.night for o in O], bjd_tdb=v['bjd'], velocity=v['V'].astype(np.float32), offset=v['off'].astype(np.float32), scatter=v['sig'].astype(np.float32), weight=v['W'].astype(np.float32), wavelength=tem.w0, order=tem.order,
+    np.savez_compressed(S.path(pre + 'chunks.npz'), schema=SCHEMA, night=[o.night for o in O], bjd_tdb=v['bjd'], velocity=(v['V'] + fit.moved(R, O, tem)[:, None]).astype(np.float32), offset=v['off'].astype(np.float32), scatter=v['sig'].astype(np.float32), weight=v['W'].astype(np.float32), wavelength=tem.w0, order=tem.order,
                         pixel=R[0]['mid'], chi2=np.array([1 / r['photon'] ** 2 for r in R], np.float32), residual=np.array([r['rms'] for r in R], np.float32), iodine_depth=p[:, :, IOD].astype(np.float32), **{'lsf_' + k: x.astype(np.float32) for k, x in shape.items()})
-    json.dump(dict(schema=SCHEMA, science=rules.name(), star=S.info, made=time.strftime('%FT%TZ', time.gmtime()), velocity_frame='barycentric: the motion of the Earth is removed; the mean of the series (version 2 settings: the median) is subtracted (rv_absolute_ms, good to a few hundred m/s)', rv_absolute_ms=v['rv_absolute'], err_scale=v['err_scale'], half_split_ms=v['half_split'], profile_checksum=prof['checksum'], files={k: sha(S.path(k)) for k in (main, pre + 'activity.csv', pre + 'chunks.npz', 'template.npz', 'profile.json')}, midpoints={k: sum(o.midpoint == k for o in O) for k in ('flux-weighted', 'geometric', 'geometric-refused', 'mixed')}, versions=versions()), open(S.path(pre + 'result.json'), 'w'), indent=1)
+    json.dump(dict(schema=SCHEMA, science=rules.name(), star=S.info, made=time.strftime('%FT%TZ', time.gmtime()), velocity_frame='barycentric: the motion of the Earth is removed; the mean of the series (version 2 settings: the median) is subtracted (rv_absolute_ms, good to a few hundred m/s)', rv_absolute_ms=v['rv_absolute'], err_scale=v['err_scale'], half_split_ms=v['half_split'], profile_checksum=prof['checksum'], wide_search=[dict(night=o.night, shift_ms=round(o.search['shift']), height=round(o.search['height'], 1), second=round(o.search['second'], 2)) for o in O], files={k: sha(S.path(k)) for k in (main, pre + 'activity.csv', pre + 'chunks.npz', 'template.npz', 'profile.json')}, midpoints={k: sum(o.midpoint == k for o in O) for k in ('flux-weighted', 'geometric', 'geometric-refused', 'mixed')}, versions=versions()), open(S.path(pre + 'result.json'), 'w'), indent=1)
     ref = sum(q.get('midpoint') == 'geometric-refused' for o in O for q in o.frames if q['koaid'] in o.ids)
     if ref and midpoint != 'geometric' and choice != 'v2': S.log(f'{ref} exposures: the exposure-meter midpoint was impossible or far from the middle, so half the exposure time is used')
     ok = v['ok']; S.log(f"{S.info['name']}: {ok.sum()} {'exposures' if per_exposure else 'nights'}, barycentric velocities, scatter {np.nanstd(v['rv']):.2f} m/s, median error {np.median(v['err'][ok]):.2f} m/s (photon noise alone {np.median(v['err_photon'][ok]):.2f}) -> {S.path(main)}"); return v

@@ -23,6 +23,6 @@ All velocities are barycentric, in m/s. Times are BJD (TDB) of the middle of the
 `scatter`, `wavelength`, `order`, `pixel`; per night `night`, `bjd_tdb`. The barycentric correction is not in `velocity`: these are shifts against the template.
 
 `plan.json`: exposures chosen; `names_judged`: every target name with its number of exposures, median distance and verdict; `rejected`: what was left out and why.
-`result.json`: rules used (`science`), absolute velocity, error scale, how many nights have which kind of mid-time, checksums, versions.
+`result.json`: `wide_search`: per night the shift of the star's lines against the expected velocity (m/s, good to about 0.1 km/s), the height of the correlation peak and the relative height of the next one; rules used (`science`), absolute velocity, error scale, how many nights have which kind of mid-time, checksums, versions.
 `planets.json`: `planets` (period `P`, `K`, `e`, `Tc`, errors, `fap`, `cautions`); **use a planet only if `measured` is true**. `limits`: smallest
 amplitude found in 90% of trials.

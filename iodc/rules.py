@@ -15,6 +15,7 @@ B. What `next` does besides:
   4. template: hot stars through the same slit only; narrow slits first; the first exposure night with an instrument profile under 4 px
   5. overscan: the first column is used too (below 0.001 m/s)
   6. blank pixels (a cosmic ray that overflowed) no longer stop the search for the orders; template exposures whose orders are tilted by up to 5 pixels against the hot star are used
+  7. a star that has moved by more than 5 km/s is looked for over +-250 km/s (iodc/shift.py) and fitted there; no velocity if its lines are not where the fit ends
 Without `next` the checks behind B still run, but only raise a flag (check_...). REVISION goes up when list B changes: nights extracted by an earlier build are then not mixed with new ones."""
 import os
 
