@@ -6,10 +6,13 @@ CFLAGS ?= -std=gnu11 -O3 -march=native -ffp-contract=fast -fno-math-errno -fno-t
 # fma() is called explicitly in one place; -mfma makes it one instruction on x86 (drop KARCH on other CPUs).
 KARCH ?= -march=native
 KFLAGS = -O3 $(KARCH) -ffp-contract=off -fno-math-errno -fno-trapping-math -Wall -Wextra -fPIC -shared
-all: iodc/libiodc.so iodc/libiodk_cpu.so iodc/libiodk_emu.so
+all: iodc/libiodc.so iodc/libioex.so iodc/libiodk_cpu.so iodc/libiodk_emu.so
 iodc/libiodc.so: src/iodc.c src/iodc.h
 	$(CC) $(CFLAGS) -fopenmp -fPIC -shared -o $@.tmp src/iodc.c -lm
 	mv $@.tmp $@   # atomic: jobs that have the old library loaded keep it
+# extraction of raw frames: contraction OFF, so that it gives the same numbers as the Python reference on every processor
+iodc/libioex.so: src/ioex.c
+	$(CC) -std=gnu11 $(KFLAGS) -o $@.tmp src/ioex.c -lm && mv $@.tmp $@
 iodc/libiodk_cpu.so: src/iodk_cpu.c src/iodk_host.h src/iodk_kernel.h
 	$(CC) -std=gnu11 $(KFLAGS) -fopenmp -o $@.tmp src/iodk_cpu.c -lm && mv $@.tmp $@
 # the CUDA source compiled for the CPU: checks that the GPU path builds and gives the reference numbers without a GPU
@@ -26,5 +29,5 @@ check-sync: all
 test: all
 	$(PY) -I tests/run.py
 clean:
-	rm -f iodc/libiodc.so iodc/libiodk_*.so
+	rm -f iodc/libiodc.so iodc/libioex.so iodc/libiodk_*.so
 .PHONY: all test clean cuda check-sync

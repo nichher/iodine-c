@@ -1,0 +1,41 @@
+--- IODC_EXTRACT=python
+one frame (mean of 16): wall 2.682 s, CPU 2.682 s
+    extraction with cosmic rays              2.171 s
+    iodine wavelength search                 0.229 s
+    overscan, gain, flat                     0.089 s
+    order tracing                            0.080 s
+    FITS reading                             0.033 s
+    the rest                                 0.029 s
+    Sun and Moon                             0.019 s
+    background estimate                      0.012 s
+    activity orders (tracing)                0.011 s
+    exposure meter, times, barycentric       0.010 s
+one flat from 10 frames: wall 2.444 s, CPU 2.444 s
+    flat: running median and division        2.044 s
+    overscan, gain, flat                     0.245 s
+    FITS reading                             0.144 s
+    the rest                                 0.010 s
+peak memory 453 MB
+--- IODC_EXTRACT=c
+one frame (mean of 16): wall 0.301 s, CPU 0.301 s
+    extraction with cosmic rays              0.113 s
+    iodine wavelength search                 0.033 s
+    FITS reading                             0.031 s
+    the rest                                 0.028 s
+    order tracing                            0.025 s
+    overscan, gain, flat                     0.022 s
+    Sun and Moon                             0.019 s
+    exposure meter, times, barycentric       0.010 s
+    background estimate                      0.010 s
+    activity orders (tracing)                0.009 s
+one flat from 10 frames: wall 0.337 s, CPU 0.337 s
+    FITS reading                             0.136 s
+    flat: running median and division        0.131 s
+    overscan, gain, flat                     0.063 s
+    the rest                                 0.006 s
+peak memory 351 MB
+--- values compared, different, largest relative difference: 7741012, 0, 0
+python, 1 job(s): 2.734 s per frame
+python, 2 job(s): 1.544 s per frame
+c, 1 job(s): 0.307 s per frame
+c, 2 job(s): 0.189 s per frame

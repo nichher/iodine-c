@@ -1,12 +1,12 @@
-"""Builds the two C libraries as part of `pip install` (everything else is in pyproject.toml). Needs a C compiler; OpenMP is used if it is there.
+"""Builds the C libraries as part of `pip install` (everything else is in pyproject.toml). Needs a C compiler; OpenMP is used if it is there.
 IODC_PORTABLE=1 builds without -march=native, for wheels that go to another machine."""
 import os, shutil, subprocess, sys
 from setuptools import setup, Distribution
 from setuptools.command.build_py import build_py
 
 NATIVE = [] if os.environ.get('IODC_PORTABLE') else ['-march=native']
-LIBS = {      # name: (source, flags); the shared kernel must be built with contraction off (see Makefile)
-    'libiodc.so': ('src/iodc.c', ['-ffp-contract=fast']), 'libiodk_cpu.so': ('src/iodk_cpu.c', ['-ffp-contract=off'])}
+LIBS = {      # name: (source, flags); the shared kernel and the extraction must be built with contraction off (see Makefile)
+    'libiodc.so': ('src/iodc.c', ['-ffp-contract=fast']), 'libiodk_cpu.so': ('src/iodk_cpu.c', ['-ffp-contract=off']), 'libioex.so': ('src/ioex.c', ['-ffp-contract=off'])}
 
 
 def compile_all(target):

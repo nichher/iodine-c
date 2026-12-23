@@ -2,15 +2,16 @@
 
   read()       raw FITS -> image in electrons (overscan, trim, orientation, gain); same numbers as PypeIt (tests/test_hires.py)
   identify()   which echelle order each trace is, and the wavelength scale, from the iodine lines of the frame itself
-The extraction is the version 2 one (hires2/extract2.py), unchanged.
+The extraction is the version 2 one (hires2/extract2.py), unchanged. Its slow loops run in C (iodc/fast.py) and give the same numbers to the last bit;
+IODC_EXTRACT=python uses the Python reference instead.
 
 Why no arc lamps: the velocity fit re-derives the wavelengths of every 80-pixel piece from the iodine lines and needs only a
 starting value good to a fraction of a pixel. The iodine lines give that directly, so the 15 minutes and 2.5 GB per night
 that a full arc and flat calibration costs are not needed. The dispersion curve comes from one reference night
 (iodc/ref/hires_wave.npz) and is moved to the frame with a low-order polynomial."""
-import os
+import contextlib, os
 import numpy as np
-from . import rules
+from . import fast, rules
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAIN = {'low': (1.9, 2.1, 2.1), 'high': (0.78, 0.86, 0.84)}      # e-/ADU of CCD 1 (blue), 2 (green), 3 (red); Keck's HIRES page, as in PypeIt
@@ -36,18 +37,43 @@ def _section(card):
     return [int(v) for p in str(card).strip('[] ').split(',') for v in p.split(':')]
 
 
-def read(path, det=2):
-    """One CCD of a raw frame. Returns image [row, column] in e- (wavelength increases with the row), its variance,
-    good-pixel mask, and the mask of pixels above the linear range. Any other layout than that of the mosaic since 2004 is refused."""
+def opened(path):
+    """The FITS file: opened, or path itself if it is an open one."""
     from astropy.io import fits
-    with fits.open(path) as h:
-        check(h[0].header); raw = np.asarray(h[det].data, float); gain = GAIN[str(h[0].header['CCDGAIN']).strip().lower()][det - 1]
+    return fits.open(path) if isinstance(path, (str, os.PathLike)) else contextlib.nullcontext(path)
+
+
+def _raw(path, det):
+    """Counts [4076 rows, column] of one CCD as they are stored, gain, first and last data column (from 1), and whether the image must be mirrored."""
+    with opened(path) as h:
+        check(h[0].header); raw = np.asarray(h[det].data); gain = GAIN[str(h[0].header['CCDGAIN']).strip().lower()][det - 1]
         try: x0, x1, y0, y1 = _section(h[det].header['DATASEC']); d0, d1, e0, e1 = _section(h[det].header['DETSEC'])
         except (KeyError, ValueError) as e: raise FrameError(f'the header does not say where the data lie on CCD {det}') from e
     if raw.shape[0] != 4096 or (y0, y1) != (1, 4096) or e0 > e1 or not (1 <= x0 < x1) or raw.shape[1] - x1 < 20:
         raise FrameError(f"CCD {det} has a layout this program does not know (image {raw.shape[1]} x {raw.shape[0]}, data {x0}:{x1},{y0}:{y1})")
-    raw = raw[:4076]; im = raw[:, x0 - 1:x1]; over = np.median(raw[:, x1 + rules.frozen():], 1, keepdims=True); sat = im > LINEAR_ADU; im = (im - over) * gain      # sections count from 1 and include both ends: column x1 (from 0) is the first of the overscan
-    if d0 > d1: im, sat = im[:, ::-1], sat[:, ::-1]      # the overscan was taken off before turning the image, so its side is always the right one
+    return raw[:4076], gain, x0, x1, d0 > d1
+
+
+def electrons(path, det=2, pf=None, add=None):
+    """Image in e-, divided by the pixel flat pf, and the mask of pixels above the linear range: the image and the last mask of read(), without the two
+    others, which follow from the image. add: a sum of images to which this one is added (0 to begin)."""
+    raw, gain, x0, x1, flip = _raw(path, det)
+    if add is not None and np.ndim(add) == 0: add = np.zeros((len(raw), x1 - x0 + 1))
+    if fast.on() and raw.dtype == np.float32: return fast.image(raw, x0 - 1, x1, x1 + rules.frozen(), gain, LINEAR_ADU, flip, pf, add)
+    im, _, _, sat = _reduce(raw, gain, x0, x1, flip)
+    if add is not None: add += im.astype(np.float32); return add, None
+    return im if pf is None else im / pf, sat
+
+
+def read(path, det=2):
+    """One CCD of a raw frame. Returns image [row, column] in e- (wavelength increases with the row), its variance,
+    good-pixel mask, and the mask of pixels above the linear range. Any other layout than that of the mosaic since 2004 is refused."""
+    return _reduce(*_raw(path, det))
+
+
+def _reduce(raw, gain, x0, x1, flip):
+    raw = np.asarray(raw, float); im = raw[:, x0 - 1:x1]; over = np.median(raw[:, x1 + rules.frozen():], 1, keepdims=True); sat = im > LINEAR_ADU; im = (im - over) * gain      # sections count from 1 and include both ends: column x1 (from 0) is the first of the overscan
+    if flip: im, sat = im[:, ::-1], sat[:, ::-1]      # the overscan was taken off before turning the image, so its side is always the right one
     return im, np.clip(im, 0, None) + 3.1 ** 2, np.isfinite(im), sat
 
 
@@ -63,10 +89,26 @@ def reference():
     return _ref
 
 
-def _highpass(y, win=151):
+def _highpass(y, win=151, c=None):
+    """c: the running median of y, if it is known already."""
     from scipy.ndimage import median_filter
-    y = np.nan_to_num(np.asarray(y, float)); c = median_filter(y, win, mode='nearest'); z = np.where(c > 0, y / np.where(c > 0, c, 1) - 1, 0.0)
+    y = np.nan_to_num(np.asarray(y, float)); c = median_filter(y, win, mode='nearest') if c is None else c; z = np.where(c > 0, y / np.where(c > 0, c, 1) - 1, 0.0)
     z = np.clip(z, -0.8, 0.8); z -= z.mean(); return z
+
+
+def _highpass_all(Y):
+    """_highpass of every row."""
+    if not fast.on(): return np.array([_highpass(y) for y in Y])
+    c = fast.median_filter(np.nan_to_num(np.asarray(Y, float)).T, 151).T; return np.array([_highpass(y, c=m) for y, m in zip(Y, c)])
+
+
+_expected = {}
+
+
+def expected(atlas):
+    """iodine_expected, kept for the next frame with the same atlas."""
+    if not (_expected and _expected['atlas'][0] is atlas[0] and _expected['atlas'][1] is atlas[1]): _expected.update(atlas=tuple(atlas), X=iodine_expected(atlas))
+    return _expected['X']
 
 
 def iodine_expected(atlas):
@@ -96,10 +138,14 @@ def _shift(coef, k, n):
     u = 2 * np.arange(n) / n - 1; v = (k - 7.5) / 7.5; return coef[0] + coef[1] * u + coef[2] * u ** 2 + coef[3] * v + coef[4] * u * v
 
 
+_legendre = {}
+
+
 def dispersion(coef, n=4076):
     """Wavelengths [16, n] of a frame from its five shift coefficients (pixels against the reference night)."""
     x = np.arange(n); W = []
-    for k, w in enumerate(reference()['wave']): co = np.polynomial.legendre.legfit(np.linspace(-1, 1, n), w, 7); W.append(np.polynomial.legendre.legval(2 * (x - _shift(coef, k, n)) / (n - 1) - 1, co))
+    if n not in _legendre: _legendre[n] = [np.polynomial.legendre.legfit(np.linspace(-1, 1, n), w, 7) for w in reference()['wave']]      # the same for every frame
+    for k, co in enumerate(_legendre[n]): W.append(np.polynomial.legendre.legval(2 * (x - _shift(coef, k, n)) / (n - 1) - 1, co))
     return np.array(W)
 
 
@@ -110,10 +156,12 @@ def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
     """spec: [ntrace, nrow] extracted spectra in detector order, taken through the iodine cell.
     Returns index of the trace that is reference order k (k = 0..15), wavelength [16, nrow], and a dict of quality numbers.
     Raises FrameError when the iodine lines are not found (no cell in the beam, too faint, or another set-up)."""
-    R = reference(); X = iodine_expected(atlas); S = np.array([_highpass(y) for y in spec]); nt, no = len(S), len(X); strong = [k for k in range(no) if X[k].std() > 0.02]
+    R = reference(); X = expected(atlas); S = _highpass_all(spec); nt, no = len(S), len(X); strong = [k for k in range(no) if X[k].std() > 0.02]
     C = np.full((nt, no), np.nan)
     for i in range(nt):
-        for k in strong: C[i, k] = _peak(_xcorr(S[i], X[k], lag))[1]
+        for k in strong:
+            if not -3 <= i - k <= nt - no + 3: continue      # pairs that the next line does not look at
+            C[i, k] = fast.max_correlation(S[i], X[k], lag) / np.sqrt((S[i] @ S[i]) * (X[k] @ X[k]) + 1e-30) if fast.on() else _peak(_xcorr(S[i], X[k], lag))[1]      # used only to find the best match, so its last digits do not matter
     best = max(range(-3, nt - no + 4), key=lambda s: np.nanmean([C[k + s, k] if 0 <= k + s < nt else 0 for k in strong])); used = [k for k in strong if 0 <= k + best < nt]
     corr = np.array([C[k + best, k] for k in used])
     if len(used) < 4 or np.median(corr) < min_corr:
@@ -141,7 +189,7 @@ def identify(spec, atlas, lag=60, nseg=6, min_corr=0.2):
 def trace(im):
     """Traces of the orders (hires2/extract2.py); an image without continuous orders (arc lamp, bias, closed shutter) is a FrameError."""
     from hires2 import extract2 as E
-    try: tr = E.trace_orders(im)
+    try: tr = fast.trace_orders(im) if fast.on() else E.trace_orders(im)
     except (ValueError, IndexError, np.linalg.LinAlgError) as e: raise FrameError('no continuous spectral orders in this image: not a star exposure, or no light') from e
     if len(tr) < 10: raise FrameError(f'only {len(tr)} spectral orders found: no star, or far too little light')
     return tr
@@ -149,6 +197,7 @@ def trace(im):
 
 def _side_background(im, cen, lo=5.5, hi=8.5):
     """Median background (e- per pixel) beside a trace."""
+    if fast.on(): j = np.clip(np.round(cen[:, None] + np.array([-hi + .5, -7, -lo - .5, lo + .5, 7, hi - .5])).astype(int), 0, im.shape[1] - 1); return fast.median(np.take(im, j + np.arange(len(cen))[:, None] * im.shape[1]))
     r = np.arange(len(cen)); a = [im[r, np.clip(np.round(cen + s).astype(int), 0, im.shape[1] - 1)] for s in (-hi + .5, -7, -lo - .5, lo + .5, 7, hi - .5)]; return float(np.median(a))
 
 
@@ -225,13 +274,19 @@ def sky(jd, star):
     return dict(sun_alt=float(s.transform_to(aa).alt.deg), moon_alt=alt, moon_dist=float(SkyCoord(star['ra'] * u.deg, star['dec'] * u.deg).separation(SkyCoord(m.ra, m.dec)).deg), moon_lit=float((1 - np.cos(el)) / 2))
 
 
+def _order(im, cen):
+    """extract2.extract_order for an image whose variance follows from itself: flux, error, number of repaired pixels."""
+    if fast.on(): return fast.extract_order(im, None, None, cen)
+    from hires2 import extract2 as E
+    return E.extract_order(im, im, np.isfinite(im), cen)      # the reference looks at the variance only to see where it is finite
+
+
 def extract(path, pixel_flat, atlas=None, like=None, activity=True):
-    """All that is needed from one raw frame. Give `atlas` for a frame taken through the iodine cell; for a frame without iodine give
+    """All that is needed from one raw frame (path, or the opened FITS file). Give `atlas` for a frame taken through the iodine cell; for a frame without iodine give
     `like`, the result of an iodine frame of the same night with the same grating angles.
     Returns dict: flux, err, wave [16, 4076] (green CCD), quality numbers, and with activity=True the four orders of H-alpha and Ca II H & K."""
-    from hires2 import extract2 as E
-    im, var, gpm, sat = read(path); pf = 1.0 if pixel_flat is None else pixel_flat; im = im / pf; var = var / pf ** 2; tr = trace(im)
-    X = [E.extract_order(im, var, gpm, c) for c in tr]; F = np.array([a[0] for a in X]); S = np.array([a[1] for a in X]); rep = np.array([a[2] for a in X])
+    im, sat = electrons(path, 2, pixel_flat); tr = trace(im)
+    X = [_order(im, c) for c in tr]; F = np.array([a[0] for a in X]); S = np.array([a[1] for a in X]); rep = np.array([a[2] for a in X])
     if atlas is not None: idx, wave, q = identify(F, atlas)
     else:      # no iodine: the orders lie where they lay in the iodine frame, apart from a common shift along the slit
         mid = tr.shape[1] // 2; d = tr[:, mid][:, None] - like['trace'][:, mid][None]; idx = np.abs(d).argmin(0); off = d[idx, np.arange(16)]
@@ -254,14 +309,13 @@ def extract(path, pixel_flat, atlas=None, like=None, activity=True):
 def activity_orders(path, dspat, coef):
     """Orders 91, 90, 89 (Ca II K and H and the S-index side bands, blue CCD) and 54 (H-alpha, red CCD): flux, err, wave [4, 4076].
     No pixel flat is applied (the quartz lamp has too little blue light)."""
-    from hires2 import extract2 as E
     z = np.load(os.path.join(HERE, 'ref', 'hires_activity.npz')); leg = np.polynomial.legendre; x = np.arange(4076.); u = 2 * x / 4075 - 1; F = []; S = []; W = []; ims = {}; sats = []
     for m, ccd, tc, wc in zip(z['order'], z['ccd'], z['trace'], z['wave']):
-        if ccd not in ims: ims[ccd] = read(path, int(ccd))
-        im, var, gpm, sat = ims[ccd]; cen = leg.legval(u, tc) + dspat
+        if ccd not in ims: ims[ccd] = electrons(path, int(ccd))
+        im, sat = ims[ccd]; cen = leg.legval(u, tc) + dspat
         for _ in range(2):      # small common correction of the trace from the light itself
             J = np.round(cen).astype(int)[:, None] + np.arange(-4, 5); D = im[np.arange(4076)[:, None], np.clip(J, 0, im.shape[1] - 1)]; b = np.median(D[:, [0, -1]]); P = np.clip(D - b, 0, None).sum(0)
             cen = cen + np.clip((P * np.arange(-4, 5)).sum() / max(P.sum(), 1) - np.mean(cen - np.round(cen)), -2, 2)
-        f, e, _ = E.extract_order(im, var, gpm, cen); F.append(f); S.append(e); W.append(leg.legval(2 * (x - coef[0] - coef[1] * u - coef[2] * u * u) / 4075 - 1, wc))
+        f, e, _ = _order(im, cen); F.append(f); S.append(e); W.append(leg.legval(2 * (x - coef[0] - coef[1] * u - coef[2] * u * u) / 4075 - 1, wc))
         sats.append(float(sat[np.arange(4076)[:, None], np.clip(np.round(cen).astype(int)[:, None] + np.arange(-2, 3), 0, im.shape[1] - 1)].any(1).mean()))
     return dict(order=z['order'], flux=np.array(F, np.float32), err=np.array(S, np.float32), wave=np.array(W), saturated=np.array(sats))

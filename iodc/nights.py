@@ -5,7 +5,7 @@ Output per group of exposures (exposures more than 30 minutes apart are kept apa
   ids, frames (JSON: times, quality numbers and flags of every exposure, used or not),
   act_flux, act_err, act_wave [exposure, 4, ...] (H-alpha and Ca II orders), act_order, act_jd, act_bvc, act_saturated.
 load() adds the exposures up, or returns them one by one."""
-import hashlib, json, os
+import hashlib, io, json, os
 import numpy as np
 from . import archive, flags, hires, rules
 
@@ -33,11 +33,12 @@ def flat_file(work, name):
 
 def _make_flat(rows, name, work, raw, keep_raw):
     from hires2 import extract2 as E
+    from . import fast
     raw = raw or os.path.join(work, 'raw'); imgs = 0; f = flat_file(work, name)
     for r in rows:
-        imgs = imgs + hires.read(archive.download(r, raw))[0].astype(np.float32).astype(float)
+        imgs = hires.electrons(archive.download(r, raw), add=imgs)[0]
         if not keep_raw: discard(raw, [r])
-    pf, _ = E.pixel_flat([imgs]); t = os.path.join(os.path.dirname(f), 'tmp.npy'); np.save(t, pf.astype(np.float32)); os.replace(t, f); return pf
+    pf = fast.pixel_flat(imgs) if fast.on() else E.pixel_flat([imgs])[0]; t = os.path.join(os.path.dirname(f), 'tmp.npy'); np.save(t, pf.astype(np.float32)); os.replace(t, f); return pf
 
 
 def choose_flat(date, frame, cache, n=10):
@@ -83,12 +84,13 @@ def _frozen_flat(date, frame, work, cache, log, max_days, n, raw, keep_raw):
 def _frame(row, pf, raw, star, atlas, like, activity):
     from astropy.io import fits
     there = os.path.exists(os.path.join(raw, row['koaid'] + '.fits')); p = archive.download(row, raw)
-    def use(): h = fits.getheader(p, 0); hires.check(h); jd, bvc, _ = hires.times(h, star, False, row['koaid']); jdf, _, how = hires.times(h, star, True); return h, jd, bvc, jdf, how, hires.extract(p, pf, atlas, like, activity)
-    try: h, jd, bvc, jdf, how, x = use()
+    def use():      # the file is read once
+        with open(p, 'rb') as f: b = f.read()
+        with fits.open(io.BytesIO(b)) as g: h = g[0].header; hires.check(h); jd, bvc, _ = hires.times(h, star, False, row['koaid']); jdf, _, how = hires.times(h, star, True); return h, jd, bvc, jdf, how, hires.extract(g, pf, atlas, like, activity), hashlib.sha256(b).hexdigest()
+    try: h, jd, bvc, jdf, how, x, sha = use()
     except (OSError, TypeError, ValueError) as e:
         if not there or getattr(e, 'errno', None): raise
-        discard(raw, [row]); archive.download(row, raw); h, jd, bvc, jdf, how, x = use()      # a damaged file that was already in the folder: fetch it once more
-    with open(p, 'rb') as f: sha = hashlib.sha256(f.read()).hexdigest()
+        discard(raw, [row]); archive.download(row, raw); h, jd, bvc, jdf, how, x, sha = use()      # a damaged file that was already in the folder: fetch it once more
     x.update(koaid=row['koaid'], sep=row.get('sep'), jd=jd, jd_flux=jdf, midpoint=how, bvc=bvc, light=float(np.nanmedian(x['flux'])), target=str(h.get('TARGNAME', '')), exptime=hires.length(h), by_position=bool(row.get('by_position')), time_doubt=hires.time_doubt(h), exm=archive.num(h.get('EXM0FWMP')) if archive.num(h.get('EXM0SSUM'), 0) > 0 else None, airmass=archive.num(h.get('AIRMASS')), deck=str(h.get('DECKNAME', '')),
              progid=row.get('progid', ''), pi=row.get('progpi', ''), sha256=sha, **hires.sky(jd, star)); return x
 

@@ -88,7 +88,7 @@ One CPU core, one star-night (624 pieces of spectrum, two fitting passes), same 
 | iodine-c, v1 library (`IODC_BACKEND=legacy`) | 1.3 - 1.7 (measured for version 1) |
 
 Three nights (HD 10700, HD 185144, 55 Cnc), `bench/bench.py`, on a shared two-core machine under load. Version 3 fits every
-night three times. Its extraction adds about 4.6 s per raw frame, and the download of the frames (18 MB each) takes longer than both.
+night three times. Its extraction adds about 0.3 s per raw frame on one core (3.0 s in version 3.0.0, same results to the last bit: [docs/speed_extract.md](docs/speed_extract.md)), and the download of the frames (18 MB each) takes longer than both.
 
 The GPU build has been run once, on a rented NVIDIA RTX 3090 (24 GB, nvcc 12.4; host AMD EPYC 7H12). **It is not faster than the CPU.**
 

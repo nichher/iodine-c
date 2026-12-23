@@ -41,6 +41,7 @@ Name not found? Give the star by hand: `--ra --dec --pmra --pmdec --parallax --r
 - `--jobs N` extracts N frames at the same time and uses N cores for the fit. Downloads stay one at a time for the whole machine.
   The number is cut to what fits into the memory (`--memory GB`); one job needs about 0.35 GB.
 - `--raw DIR` uses raw frames named `<KOAID>.fits` that are there already. **They are deleted after use** unless `--keep-raw` is given.
+- `IODC_EXTRACT=python` (environment variable) extracts with the Python reference code instead of the C code: same results, 9 times slower ([speed_extract.md](speed_extract.md)).
 - `--quiet` prints counts only: no names, dates or velocities. All other output goes to `run.log`. Names are still in the folder names,
   in `batch.csv`, in `run.log` and in the cache folder.
 
