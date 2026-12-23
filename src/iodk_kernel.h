@@ -76,24 +76,26 @@ typedef struct {
 IODK_FN int iodk_nk(const iodk_cfg *c) { return 2 * c->hw * c->os + 1; }
 IODK_FN int iodk_nf(const iodk_cfg *c) { return (c->npix + 2 * c->pad - 1) * c->os + 1 + 2 * (c->os / 2); }
 IODK_FN int iodk_np(const iodk_cfg *c) { return K_LSF + c->nlsf; }
-/* doubles of scratch per chunk */
+/* doubles of scratch per chunk. Every array starts on a cache line if the block does (64 bytes; not needed for the results, only for speed) */
+#define IODK_PAD(m) (((long)(m) + 7) / 8 * 8)
 IODK_FN long iodk_ws_size(const iodk_cfg *c) {
     long nf = iodk_nf(c), nk = iodk_nk(c), n = c->npix, np = iodk_np(c), ng = c->ngauss > 0 ? c->ngauss : 1, nl = c->nlsf > 0 ? c->nlsf : 1;
-    long base = 17 * nf + (3 + nl) * nk + 3 * ng * nk + 6 * nk + ng + 5 * n + np * n + 2 * np * np + 8 * np + 16;
+    long base = 12 * IODK_PAD(nf) + 9 * IODK_PAD(nk) + IODK_PAD(nl * nk) + 2 * IODK_PAD(ng * nk) + IODK_PAD(ng) + 5 * IODK_PAD(n) + IODK_PAD(np * n)
+                + 2 * IODK_PAD(np * np) + 6 * IODK_PAD(np);
 #if IODK_VEC
-    base += (long)c->os * (n + 2 * c->hw + 1) + 8 * n + 2 * nf + ng * nk; /* w->ph, w->lane, w->ia and w->it, w->mgt */
+    base += IODK_PAD(c->os * (n + 2 * c->hw + 1)) + 8 * IODK_PAD(n) + 2 * IODK_PAD(nf) + IODK_PAD(ng * nk) + (np + 8) * (n + 9);   /* ph, lane, ia and it, mgt, jt */
 #endif
     return base;
 }
 
 typedef struct {
-    double *x, *lam, *q, *I, *dI, *T, *dT, *S, *Sb, *FI, *FT, *Bq;   /* fine grid [nf]; Bq [6][nf] */
+    double *x, *lam, *q, *I, *dI, *T, *dT, *S, *Sb, *FI, *FT, *Bq;   /* fine grid [nf]; Bq [nf] */
     double *L, *R, *Rd, *dL;                                         /* LSF [nk], reversed, one reversed derivative, dL [nlsf][nk] */
-    double *mg0, *g0, *g1, *y0, *y1, *k0, *k1, *df, *amp, *xk;       /* multi-Gaussian scratch; xk: LSF abscissa in pixels */
+    double *mg0, *g1, *y0, *y1, *k0, *k1, *df, *amp, *xk;       /* multi-Gaussian scratch; xk: LSF abscissa in pixels */
     double *cont, *conv, *m0, *m1, *res, *J;                         /* [npix]; J [np][npix] */
     double *H, *A, *g, *d, *t, *sc, *fix, *e;                        /* normal equations */
     double D, dD, lsf_off, lsf_sy0, lsf_sy;                          /* centroid and sums of the multi-Gaussian LSF, for its derivatives */
-    double *ph, *lane, *mgt;                                         /* IODK_VEC: source by sampling phase [os][npix+2hw+1], sums [8][npix], mg0 transposed */
+    double *ph, *lane, *mgt, *jt;                                      /* IODK_VEC: source by sampling phase [os][npix+2hw+1], sums [8][npix], mg0 transposed, J transposed */
     int *ia, *it;                                                    /* IODK_VEC: spline intervals of the last evaluation [nf] */
     int nf, nk, mar, np, warm;
 } iodk_ws;
@@ -145,24 +147,6 @@ static inline void iodk_expm_arr(int m, const double *IODK_RESTRICT y, double *I
         memcpy(&two_n, &bits, sizeof two_n);
         out[j] = y[j] < 700 ? q * two_n : 0.0;
     }
-}
-
-/* iodk_dot of a with four vectors at a time: r[0..3] */
-static inline void iodk_dot4(int n, const double *IODK_RESTRICT a, const double *IODK_RESTRICT b0, const double *IODK_RESTRICT b1,
-                             const double *IODK_RESTRICT b2, const double *IODK_RESTRICT b3, double *IODK_RESTRICT r) {
-    double s0[8] = {0}, s1[8] = {0}, s2[8] = {0}, s3[8] = {0};
-    int i = 0, l;
-    for (; i + 8 <= n; i += 8) {
-        for (l = 0; l < 8; l++) s0[l] = fma(a[i + l], b0[i + l], s0[l]);
-        for (l = 0; l < 8; l++) s1[l] = fma(a[i + l], b1[i + l], s1[l]);
-        for (l = 0; l < 8; l++) s2[l] = fma(a[i + l], b2[i + l], s2[l]);
-        for (l = 0; l < 8; l++) s3[l] = fma(a[i + l], b3[i + l], s3[l]);
-    }
-    r[0] = ((s0[0] + s0[1]) + (s0[2] + s0[3])) + ((s0[4] + s0[5]) + (s0[6] + s0[7]));
-    r[1] = ((s1[0] + s1[1]) + (s1[2] + s1[3])) + ((s1[4] + s1[5]) + (s1[6] + s1[7]));
-    r[2] = ((s2[0] + s2[1]) + (s2[2] + s2[3])) + ((s2[4] + s2[5]) + (s2[6] + s2[7]));
-    r[3] = ((s3[0] + s3[1]) + (s3[2] + s3[3])) + ((s3[4] + s3[5]) + (s3[6] + s3[7]));
-    for (; i < n; i++) { r[0] += a[i] * b0[i]; r[1] += a[i] * b1[i]; r[2] += a[i] * b2[i]; r[3] += a[i] * b3[i]; }
 }
 #endif
 
@@ -239,18 +223,22 @@ IODK_FN void iodk_ws_init(const iodk_cfg *c, iodk_ws *w, double *b) {
     int nf = iodk_nf(c), nk = iodk_nk(c), n = c->npix, np = iodk_np(c), ng = c->ngauss > 0 ? c->ngauss : 1, nl = c->nlsf > 0 ? c->nlsf : 1;
     int half = (c->npix + 2 * c->pad) / 2, j, g;
     w->nf = nf; w->nk = nk; w->mar = c->os / 2; w->np = np;
-    w->x = b; b += nf; w->lam = b; b += nf; w->q = b; b += nf; w->I = b; b += nf; w->dI = b; b += nf; w->T = b; b += nf;
-    w->dT = b; b += nf; w->S = b; b += nf; w->Sb = b; b += nf; w->FI = b; b += nf; w->FT = b; b += nf; w->Bq = b; b += 6 * nf;
-    w->L = b; b += nk; w->R = b; b += nk; w->Rd = b; b += nk; w->dL = b; b += nl * nk;
-    w->mg0 = b; b += ng * nk; w->g0 = b; b += ng * nk; w->g1 = b; b += ng * nk;
-    w->y0 = b; b += nk; w->y1 = b; b += nk; w->k0 = b; b += nk; w->k1 = b; b += nk; w->df = b; b += nk; w->amp = b; b += ng; w->xk = b; b += nk;
-    w->cont = b; b += n; w->conv = b; b += n; w->m0 = b; b += n; w->m1 = b; b += n; w->res = b; b += n; w->J = b; b += np * n;
-    w->H = b; b += np * np; w->A = b; b += np * np;
-    w->g = b; b += np; w->d = b; b += np; w->t = b; b += np; w->sc = b; b += np; w->fix = b; b += np; w->e = b; b += np;
-    w->warm = 0; w->ph = w->lane = w->mgt = 0; w->ia = w->it = 0;
+#define IODK_CUT(name, m) w->name = b; b += IODK_PAD(m)
+    IODK_CUT(x, nf); IODK_CUT(lam, nf); IODK_CUT(q, nf); IODK_CUT(I, nf); IODK_CUT(dI, nf); IODK_CUT(T, nf); IODK_CUT(dT, nf); IODK_CUT(S, nf);
+    IODK_CUT(Sb, nf); IODK_CUT(FI, nf); IODK_CUT(FT, nf); IODK_CUT(Bq, nf);
+    IODK_CUT(L, nk); IODK_CUT(R, nk); IODK_CUT(Rd, nk);
+    IODK_CUT(dL, nl * nk);
+    IODK_CUT(mg0, ng * nk); IODK_CUT(g1, ng * nk);
+    IODK_CUT(y0, nk); IODK_CUT(y1, nk); IODK_CUT(k0, nk); IODK_CUT(k1, nk); IODK_CUT(df, nk); IODK_CUT(xk, nk);
+    IODK_CUT(amp, ng);
+    IODK_CUT(cont, n); IODK_CUT(conv, n); IODK_CUT(m0, n); IODK_CUT(m1, n); IODK_CUT(res, n);
+    IODK_CUT(J, np * n);
+    IODK_CUT(H, np * np); IODK_CUT(A, np * np);
+    IODK_CUT(g, np); IODK_CUT(d, np); IODK_CUT(t, np); IODK_CUT(sc, np); IODK_CUT(fix, np); IODK_CUT(e, np);
+    w->warm = 0; w->ph = w->lane = w->mgt = w->jt = 0; w->ia = w->it = 0;
 #if IODK_VEC
-    w->ph = b; b += (long)c->os * (n + 2 * c->hw + 1); w->lane = b; b += 8 * n; w->mgt = b; b += ng * nk;
-    w->ia = (int *)b; b += nf; w->it = (int *)b; b += nf;
+    IODK_CUT(ph, c->os * (n + 2 * c->hw + 1)); IODK_CUT(mgt, ng * nk);
+    w->lane = b; b += 8 * IODK_PAD(n); w->ia = (int *)b; b += IODK_PAD(nf); w->it = (int *)b; b += IODK_PAD(nf); w->jt = b;
 #endif
     for (j = 0; j < nf; j++) w->x[j] = (double)(j - w->mar) / c->os - half;
     for (j = 0; j < nk; j++) w->xk[j] = (double)(j - c->hw * c->os) / c->os;
@@ -387,12 +375,12 @@ static inline void iodk_phase(const iodk_cfg *c, const iodk_ws *w, const double 
         for (r = 0; r < os; r++) for (m = 0; m < pl; m++) ph[r * (pl + 1) + m] = s[r + m * os];
 }
 static inline void iodk_corr_vec(const iodk_cfg *c, const iodk_ws *w, const double *IODK_RESTRICT ker, double *IODK_RESTRICT out) {
-    int n = c->npix, os = c->os, nk = w->nk, pl1 = n + 2 * c->hw + 1, full = nk / 8, l, m, i, k;
+    int n = c->npix, os = c->os, nk = w->nk, pl1 = n + 2 * c->hw + 1, full = nk / 8, l, m, i, k, ls = (int)IODK_PAD(n);
     const double *IODK_RESTRICT ph = w->ph;
     double *IODK_RESTRICT s = w->lane;
 #define IODK_ROW(kk) (ph + ((kk) % os) * pl1 + (kk) / os)
     for (l = 0; l < 8; l++) {
-        double *IODK_RESTRICT t = s + l * n;
+        double *IODK_RESTRICT t = s + l * ls;
         for (i = 0; i < n; i++) t[i] = 0;
         for (m = 0; m + 5 <= full; m += 5) {
             int k0 = l + 8 * m;
@@ -408,7 +396,7 @@ static inline void iodk_corr_vec(const iodk_cfg *c, const iodk_ws *w, const doub
         }
     }
     for (i = 0; i < n; i++)
-        out[i] = ((s[i] + s[n + i]) + (s[2 * n + i] + s[3 * n + i])) + ((s[4 * n + i] + s[5 * n + i]) + (s[6 * n + i] + s[7 * n + i]));
+        out[i] = ((s[i] + s[ls + i]) + (s[2 * ls + i] + s[3 * ls + i])) + ((s[4 * ls + i] + s[5 * ls + i]) + (s[6 * ls + i] + s[7 * ls + i]));
     for (k = 8 * full; k < nk; k++) {
         const double *IODK_RESTRICT a = IODK_ROW(k);
         double ka = ker[k];
@@ -461,10 +449,14 @@ IODK_FN int iodk_model(const iodk_cfg *c, const iodk_chunk *k, iodk_ws *w, const
         for (j = 0; j < nk; j++) w->dL[j] -= w->L[j] * sd;
     } else if (iodk_lsf_mg(c, w, p + K_LSF)) return IODK_NAN;
     for (j = 0; j < nk; j++) w->R[j] = w->L[nk - 1 - j];
-    for (j = 0; j < nf; j++) {
-        w->FI[j] = id * (w->I[j] - 1) + 1;
-        w->FT[j] = td * (w->T[j] - 1) + 1;
-        w->S[j] = w->FI[j] * w->FT[j];
+    {
+        const double *IODK_RESTRICT I = w->I, *IODK_RESTRICT T = w->T;
+        double *IODK_RESTRICT FI = w->FI, *IODK_RESTRICT FT = w->FT, *IODK_RESTRICT S = w->S;
+        for (j = 0; j < nf; j++) {
+            FI[j] = id * (I[j] - 1) + 1;
+            FT[j] = td * (T[j] - 1) + 1;
+            S[j] = FI[j] * FT[j];
+        }
     }
     iodk_pixbin(w, c->os, w->S, w->Sb);
 #if IODK_VEC
@@ -485,11 +477,13 @@ IODK_FN int iodk_model(const iodk_cfg *c, const iodk_chunk *k, iodk_ws *w, const
 IODK_FN void iodk_jac(const iodk_cfg *c, const iodk_chunk *k, iodk_ws *w, const double *p) {
     int nf = w->nf, nk = w->nk, n = c->npix, g, i, j, q;
     double x0 = -(double)(n / 2), id = p[K_IOD], td = p[K_TEM], D = w->D, f = -td * w->dD / (D * D), h = td / D;
-    double *S = w->S; /* the model spectrum on the fine grid is no longer needed (its binned copy Sb is) */
+    const double *IODK_RESTRICT FI = w->FI, *IODK_RESTRICT FT = w->FT, *IODK_RESTRICT I = w->I, *IODK_RESTRICT T = w->T, *IODK_RESTRICT dI = w->dI,
+                 *IODK_RESTRICT dT = w->dT, *IODK_RESTRICT lam = w->lam, *IODK_RESTRICT x = w->x, *IODK_RESTRICT cont = w->cont;
+    double *IODK_RESTRICT S = w->S; /* the model spectrum on the fine grid is no longer needed (its binned copy Sb is) */
     if (c->lsf_kind == IODK_LSF_MULTIGAUSS) iodk_lsf_mg_deriv(c, w);
     for (g = 0; g < c->nlsf; g++) {
         const double *d = w->dL + g * nk;
-        double *out = w->J + (K_LSF + g) * n;
+        double *IODK_RESTRICT out = w->J + (K_LSF + g) * n;
         if (!k->vary[K_LSF + g]) continue;
         for (j = 0; j < nk; j++) w->Rd[j] = d[nk - 1 - j];
 #if IODK_VEC
@@ -497,7 +491,7 @@ IODK_FN void iodk_jac(const iodk_cfg *c, const iodk_chunk *k, iodk_ws *w, const 
 #else
         iodk_corr(c, w, w->Sb, w->Rd, out);
 #endif
-        for (i = 0; i < n; i++) out[i] *= w->cont[i];
+        for (i = 0; i < n; i++) out[i] *= cont[i];
     }
     for (i = 0; i < n; i++) {
         double xp = x0 + i;
@@ -506,14 +500,14 @@ IODK_FN void iodk_jac(const iodk_cfg *c, const iodk_chunk *k, iodk_ws *w, const 
         w->J[K_C2 * n + i] = w->conv[i] * xp * xp;
     }
     for (q = K_VEL; q <= K_W2; q++) {
-        double *B = w->Bq + q * nf, *out = w->J + q * n;
+        double *B = w->Bq, *IODK_RESTRICT out = w->J + q * n;
         if (!k->vary[q]) continue;
-        if (q == K_VEL) for (j = 0; j < nf; j++) S[j] = f * w->FI[j] * w->dT[j] * w->lam[j];
-        else if (q == K_TEM) for (j = 0; j < nf; j++) S[j] = w->FI[j] * (w->T[j] - 1);
-        else if (q == K_IOD) for (j = 0; j < nf; j++) S[j] = w->FT[j] * (w->I[j] - 1);
-        else if (q == K_W0) for (j = 0; j < nf; j++) S[j] = id * w->dI[j] * w->FT[j] + h * w->FI[j] * w->dT[j];
-        else if (q == K_W1) for (j = 0; j < nf; j++) S[j] = w->x[j] * (id * w->dI[j] * w->FT[j] + h * w->FI[j] * w->dT[j]);
-        else for (j = 0; j < nf; j++) S[j] = w->x[j] * w->x[j] * (id * w->dI[j] * w->FT[j] + h * w->FI[j] * w->dT[j]);
+        if (q == K_VEL) for (j = 0; j < nf; j++) S[j] = f * FI[j] * dT[j] * lam[j];
+        else if (q == K_TEM) for (j = 0; j < nf; j++) S[j] = FI[j] * (T[j] - 1);
+        else if (q == K_IOD) for (j = 0; j < nf; j++) S[j] = FT[j] * (I[j] - 1);
+        else if (q == K_W0) for (j = 0; j < nf; j++) S[j] = id * dI[j] * FT[j] + h * FI[j] * dT[j];
+        else if (q == K_W1) for (j = 0; j < nf; j++) S[j] = x[j] * (id * dI[j] * FT[j] + h * FI[j] * dT[j]);
+        else for (j = 0; j < nf; j++) S[j] = x[j] * x[j] * (id * dI[j] * FT[j] + h * FI[j] * dT[j]);
         iodk_pixbin(w, c->os, S, B);
 #if IODK_VEC
         iodk_phase(c, w, B);
@@ -521,12 +515,76 @@ IODK_FN void iodk_jac(const iodk_cfg *c, const iodk_chunk *k, iodk_ws *w, const 
 #else
         iodk_corr(c, w, B, w->R, out);
 #endif
-        for (i = 0; i < n; i++) out[i] *= w->cont[i];
+        for (i = 0; i < n; i++) out[i] *= cont[i];
     }
+}
+
+/* normal equations: rows of J times sqrt(weight), g = J res, H = J J^T (lower triangle). Every element is one iodk_dot. */
+IODK_FN void iodk_normal(const iodk_ws *w, int n, int nv, const int *idx, const double *sw) {
+    int a, i;
+    double *J = w->J, *g = w->g, *H = w->H;
+#if IODK_VEC
+    /* the pixels one after the other, all elements of a row of H together; column 0 holds the residuals */
+    int nc = (nv + 1 + 7) / 8 * 8, l, m, b, full = n / 8;
+    double *IODK_RESTRICT jt = w->jt, *IODK_RESTRICT s = w->jt + (long)n * nc;
+    for (i = 0; i < n; i++) jt[i * nc] = w->res[i];
+    for (a = 0; a < nv; a++) {
+        double *IODK_RESTRICT ja = J + idx[a] * n, *IODK_RESTRICT col = jt + a + 1;
+        for (i = 0; i < n; i++) { ja[i] *= sw[i]; col[i * nc] = ja[i]; }
+    }
+    for (a = 0; a < nv; a++) {
+        const double *IODK_RESTRICT ja = J + idx[a] * n;
+        int m8 = (a + 2 + 7) / 8 * 8; /* a few elements more than needed: whole vectors */
+        for (l = 0; l < 8; l++) {
+            double *IODK_RESTRICT t = s + l * nc;
+            for (b = 0; b < m8; b++) t[b] = 0;
+            for (m = 0; m + 5 <= full; m += 5) {
+                int p = l + 8 * m;
+                const double *IODK_RESTRICT q0 = jt + p * nc, *IODK_RESTRICT q1 = q0 + 8 * nc, *IODK_RESTRICT q2 = q1 + 8 * nc,
+                             *IODK_RESTRICT q3 = q2 + 8 * nc, *IODK_RESTRICT q4 = q3 + 8 * nc;
+                double k0 = ja[p], k1 = ja[p + 8], k2 = ja[p + 16], k3 = ja[p + 24], k4 = ja[p + 32];
+                for (b = 0; b < m8; b++) t[b] = fma(q4[b], k4, fma(q3[b], k3, fma(q2[b], k2, fma(q1[b], k1, fma(q0[b], k0, t[b])))));
+            }
+            for (; m < full; m++) {
+                const double *IODK_RESTRICT q0 = jt + (l + 8 * m) * nc;
+                double k0 = ja[l + 8 * m];
+                for (b = 0; b < m8; b++) t[b] = fma(q0[b], k0, t[b]);
+            }
+        }
+        for (b = 0; b < m8; b++)
+            s[b] = ((s[b] + s[nc + b]) + (s[2 * nc + b] + s[3 * nc + b])) + ((s[4 * nc + b] + s[5 * nc + b]) + (s[6 * nc + b] + s[7 * nc + b]));
+        for (i = 8 * full; i < n; i++) for (b = 0; b < m8; b++) s[b] += ja[i] * jt[i * nc + b];
+        g[a] = s[0];
+        for (b = 0; b <= a; b++) H[a * nv + b] = s[b + 1];
+    }
+#else
+    int b;
+    for (a = 0; a < nv; a++) {
+        double *ja = J + idx[a] * n;
+        for (i = 0; i < n; i++) ja[i] *= sw[i];
+        g[a] = iodk_dot(n, ja, w->res);
+        for (b = 0; b <= a; b++) H[a * nv + b] = iodk_dot(n, ja, J + idx[b] * n);
+    }
+#endif
 }
 
 IODK_FN int iodk_chol(int n, double *A) { /* lower triangle, in place, row-major */
     int i, j, k;
+#if IODK_VEC
+    double col[IODK_MAXP];
+    for (k = 0; k < n; k++) { /* every element loses its products in the same order as below, but row by row */
+        double d = A[k * n + k];
+        if (!(d > 0)) return -1;
+        d = sqrt(d);
+        A[k * n + k] = d;
+        for (i = k + 1; i < n; i++) col[i] = A[i * n + k] = A[i * n + k] / d;
+        for (i = k + 1; i < n; i++) {
+            double *IODK_RESTRICT ai = A + i * n, f = col[i];
+            for (j = k + 1; j <= i; j++) ai[j] -= f * col[j];
+        }
+    }
+    return 0;
+#endif
     for (j = 0; j < n; j++) {
         double d = A[j * n + j];
         for (k = 0; k < j; k++) d -= A[j * n + k] * A[j * n + k];
@@ -578,9 +636,9 @@ IODK_FN int iodk_fit(const iodk_cfg *c, const iodk_chunk *k, double *p, double *
     int idx[IODK_MAXP], act[IODK_MAXP], fr[IODK_MAXP];
     unsigned char atb[IODK_MAXP];
     double lam = c->lam0 > 0 ? c->lam0 : 1e-3, nu = 2, f0;
-    double *H, *A, *g, *d, *t, *sc, *fix, *J;
+    double *H, *A, *g, *d, *t, *sc, *fix;
     iodk_ws_init(c, w, wsbuf);
-    H = w->H; A = w->A; g = w->g; d = w->d; t = w->t; sc = w->sc; fix = w->fix; J = w->J;
+    H = w->H; A = w->A; g = w->g; d = w->d; t = w->t; sc = w->sc; fix = w->fix;
     for (j = 0; j < np; j++) {
         if (k->vary[j]) idx[nv++] = j;
         if (p[j] < k->lo[j]) p[j] = k->lo[j];
@@ -598,16 +656,7 @@ IODK_FN int iodk_fit(const iodk_cfg *c, const iodk_chunk *k, double *p, double *
     for (it = 0; it <= c->maxiter; it++) {
         int accepted = 0, evaluated = 0;
         for (i = 0; i < n; i++) w->res[i] = k->sw[i] > 0 ? (w->m0[i] - k->flux[i]) * k->sw[i] : 0;
-        for (a = 0; a < nv; a++) {
-            double *ja = J + idx[a] * n;
-            for (i = 0; i < n; i++) ja[i] *= k->sw[i];
-            g[a] = iodk_dot(n, ja, w->res);
-            b = 0;
-#if IODK_VEC
-            for (; b + 4 <= a + 1; b += 4) iodk_dot4(n, ja, J + idx[b] * n, J + idx[b + 1] * n, J + idx[b + 2] * n, J + idx[b + 3] * n, H + a * nv + b);
-#endif
-            for (; b <= a; b++) H[a * nv + b] = iodk_dot(n, ja, J + idx[b] * n);
-        }
+        iodk_normal(w, n, nv, idx, k->sw);
         if (k->ps)
             for (a = 0; a < nv; a++) {
                 double q = k->ps[idx[a]];

@@ -1,5 +1,6 @@
 /* CPU driver of the shared kernel: one chunk per OpenMP task. Same entry point as the GPU driver (iodk_cuda.cu). */
 #include "iodk_host.h"
+#include <stdint.h>
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -18,7 +19,7 @@ int iodk_fit_many(const iodk_cfg *c, int n, const double *awave, const double *a
     (void)nth;
 #pragma omp parallel num_threads(nth > 0 ? nth : omp_get_max_threads())
     {
-        double *ws = (double *)malloc(nws * sizeof(double));
+        double *raw = (double *)malloc((nws + 8) * sizeof(double)), *ws = raw ? (double *)(((uintptr_t)raw + 63) / 64 * 64) : NULL;
 #pragma omp for schedule(dynamic, 8)
         for (int i = 0; i < n; i++) {
             iodk_chunk k;
@@ -40,7 +41,7 @@ int iodk_fit_many(const iodk_cfg *c, int n, const double *awave, const double *a
 #pragma omp atomic
             fail += s == IODK_NOCOVER || s == IODK_NAN;
         }
-        free(ws);
+        free(raw);
     }
     iodk_prep_free(&q);
     return fail;
